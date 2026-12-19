@@ -1,0 +1,131 @@
+// 全畫面 DOM 疊層：D1 標題、暫停、D7 結算、D8 上脆結局（A／B），以及場景上方的標籤層（打錯時的罵人對話框、debug 違規者標記）與巴掌特效。
+// export createScreens({ stations }) → { showTitle(onStart, ready?), showPause(onResume), showResults(res, info, onAgain), showEnding(kind, res, info, onAgain),
+//   showPause(onResume, touch), hide(), visible, slapFx(good), label(key, text, cls) → el, sweepLabels() }
+// info：{ bonus, station }（station 為停下來的站表物件）。
+
+const VLABEL = { backpack: '背包不手提', drama: '外放 AI 短劇', door: '死守門口', gum: '嚼口香糖' };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+export function createScreens({ stations }) {
+  const layer = document.createElement('div'); layer.id = 'screens'; document.body.append(layer);
+  const labels = document.createElement('div'); labels.id = 'labels'; document.body.append(labels);
+  const fx = document.createElement('div'); fx.className = 'slapfx'; fx.hidden = true; fx.innerHTML = '<span class="hand">✋</span><span class="pa">啪！</span>'; document.body.append(fx);
+  let fxTimer = null;
+  const labelEls = new Map();
+
+  function show(html, cls) {
+    layer.className = 'scr ' + cls; layer.innerHTML = html; layer.hidden = false;
+    return layer;
+  }
+  function routeSvg() {
+    const n = stations.length, x0 = 70, x1 = 930, dx = (x1 - x0) / (n - 1);
+    let dots = '';
+    stations.forEach((s, i) => {
+      const x = x0 + i * dx, big = s.transfer || s.hub || i === 0 || i === n - 1;
+      dots += `<circle cx="${x.toFixed(1)}" cy="30" r="${big ? 9 : 5.5}" class="${big ? 'big' : ''}"/>`;
+      if (i === 0 || i === n - 1 || s.hub) dots += `<text x="${x.toFixed(1)}" y="62" text-anchor="middle">${esc(s.name)}</text>`;
+    });
+    return `<svg viewBox="0 0 1000 72" class="route" aria-label="紅線 ${n} 站示意"><line x1="${x0}" y1="30" x2="${x1}" y2="30"/>${dots}</svg>`;
+  }
+
+  return {
+    /** ready: optional Promise (passenger models); the 上車 button stays disabled with a loading note until it settles. */
+    showTitle(onStart, ready) {
+      const el = show(`<div class="title-box">
+        <div class="big">捷運<em>糾察隊</em></div>
+        <div class="sub">R03 台北101/世貿 → R28 淡水 · ${stations.length} 站 · 10:00</div>
+        ${routeSvg()}
+        <button class="go" type="button">上車 ▶</button>
+        <div class="fine">規則都寫在車廂牆上的海報裡 · 桌機：WASD 移動／滑鼠 視角／E 拍肩／左鍵 巴掌／Esc 暫停</div>
+      </div>`, 'title');
+      const go = el.querySelector('.go');
+      go.addEventListener('click', () => { if (!go.disabled) onStart(); }); // no once: start() may bail out in portrait and must stay clickable
+      if (ready) {
+        go.disabled = true; go.classList.add('wait'); go.textContent = '乘客上車中…';
+        const done = () => { if (!go.isConnected) return; go.disabled = false; go.classList.remove('wait'); go.textContent = '上車 ▶'; };
+        ready.then(done, done);
+      }
+    },
+    showPause(onResume, touch) {
+      const el = show(`<div class="pause-box">暫停中<small>${touch ? '點一下繼續' : '點擊畫面繼續'}</small></div>`, 'pause');
+      el.addEventListener('click', onResume, { once: true });
+    },
+    showResults(res, info, onAgain) {
+      const rows = ['backpack', 'drama', 'door', 'gum'].map(k => `<tr><td>${VLABEL[k]}</td><td class="n">${res[k].caught}</td><td class="n">${res[k].missed}</td></tr>`).join('');
+      const pct = Math.round(res.ratio * 100);
+      const next = [[.4, '熱心乘客'], [.7, '捷運糾察隊長'], [.9, '紅線判官']].find(([m]) => res.ratio < m - 1e-9);
+      let tip = '';
+      if (next && res.denominator) { const need = Math.max(1, Math.ceil(next[0] * res.denominator - res.caught - 1e-9)); tip = `再抓 ${need} 人就是「${next[1]}」`; }
+      else if (!next) tip = '紅線的秩序由你守護';
+      const good = res.caught;
+      const formula = `打對 ${good} × 100 + 眼明手快 ${info.bonus} × 50 − 打錯 ${res.wrongSlaps} × 150 = ${res.score}`;
+      const el = show(`<div class="res-box">
+        <div class="res-main">
+          <h3>抵達 R28 淡水 · 本趟紀錄</h3>
+          <table><thead><tr><th>違規</th><th>抓到</th><th>漏網</th></tr></thead><tbody>${rows}
+            <tr class="sep"><td>打錯人</td><td class="n">${res.wrongSlaps}</td><td class="n">—</td></tr>
+            <tr><td>亂拍肩</td><td class="n">${res.whiteTaps}</td><td class="n">—</td></tr></tbody></table>
+        </div>
+        <div class="titlebox"><small>抓到 ${res.caught} / ${res.denominator} · ${pct}%</small><div class="rank">${esc(res.title)}</div>
+          <div class="score">${res.score} 分</div><small>${esc(tip)}</small></div>
+        <div class="formula">${esc(formula)}</div>
+        <button class="go again" type="button">再搭一次 ▶</button>
+      </div>`, 'results');
+      el.querySelector('.again').addEventListener('click', onAgain, { once: true });
+    },
+    showEnding(kind, res, info, onAgain) {
+      const st = info.station || stations[0];
+      const A = kind === 'A';
+      const post = A ? {
+        who: 'redline_daily_8', when: '3 分鐘前 · 淡水信義線',
+        text: `捷運暴力男又出現了😡 剛剛在${st.name}附近連續打了三個人，第三個是我……有人認得嗎`,
+        pic: '模糊偷拍：你舉起手的背影', acts: '♡ 2.1萬　💬 864　↻ 3,102',
+        cms: [['north_beitou_cat', '紅線最近怎麼了'], ['guandu_bike_77', '已截圖報警'], ['xinyi_lunchbox', '看背影好像在哪看過…']],
+        end: '遊戲中止：你被肉搜了',
+      } : {
+        who: 'tamsui_girl_0921', when: '剛剛 · 淡水信義線',
+        text: '捷運上有個怪人一直拍陌生人的肩膀，拍完又不講話😨 大家搭紅線小心',
+        pic: '模糊偷拍：你伸手的樣子', acts: '♡ 8,450　💬 391　↻ 977',
+        cms: [['shilin_night_owl', '是在玩什麼挑戰嗎'], ['jiantan_jog', `好像在${st.name}有看到`], ['minquan_w_rd', '拍完不講話最可怕']],
+        end: '遊戲中止：你被當成怪人',
+      };
+      const stat = `抓到 ${res.caught} · 打錯 ${res.wrongSlaps}/3 · 亂拍 ${res.whiteTaps}/6 · 停在 ${st.code} ${st.name} · ${res.score} 分`;
+      // 兩欄（col-l：貼文文字＋圖；col-r：互動、留言、數據、標語、按鈕）。桌機上下疊成一欄，矮螢幕（手機橫向）左右並排。
+      const el = show(`<div class="post ${A ? 'a' : 'b'}">
+        <div class="col col-l">
+          <div class="hd"><span class="brand">脆</span><span class="parody">戲仿介面</span></div>
+          <div class="who"><span class="av"></span><span><b>${post.who}</b><small>${post.when}</small></span></div>
+          <p class="txt">${esc(post.text)}</p>
+          <div class="pic ${A ? 'raise' : 'reach'}" role="img" aria-label="${esc(post.pic)}"><i class="fig"></i><i class="arm"></i><span>［${esc(post.pic)}］</span></div>
+        </div>
+        <div class="col col-r">
+          <div class="acts">${post.acts}</div>
+          <ul class="cms">${post.cms.map(([u, c]) => `<li><b>${u}</b>${esc(c)}</li>`).join('')}</ul>
+          <div class="stat">${esc(stat)}</div>
+          <div class="end">${post.end}</div>
+          <button class="go again" type="button">再搭一次 ▶</button>
+        </div>
+      </div>`, 'ending');
+      el.querySelector('.again').addEventListener('click', onAgain, { once: true });
+    },
+    hide() { layer.hidden = true; layer.innerHTML = ''; },
+    get visible() { return !layer.hidden; },
+    slapFx(good) {
+      fx.className = 'slapfx ' + (good ? 'good' : 'bad'); fx.hidden = false;
+      fx.style.animation = 'none'; void fx.offsetWidth; fx.style.animation = '';
+      clearTimeout(fxTimer); fxTimer = setTimeout(() => { fx.hidden = true; }, 450);
+    },
+    /** Screen-space label keyed by `key`; position with el.style.transform. Returns the element. */
+    label(key, text, cls) {
+      let el = labelEls.get(key);
+      if (!el) { el = document.createElement('div'); labels.append(el); labelEls.set(key, el); }
+      el.className = 'lbl ' + cls; if (el.textContent !== text) el.textContent = text;
+      el.dataset.seen = '1';
+      return el;
+    },
+    /** Remove labels not touched (label()) since the previous sweep. */
+    sweepLabels() {
+      for (const [k, el] of labelEls) { if (el.dataset.seen) delete el.dataset.seen; else { el.remove(); labelEls.delete(k); } }
+    },
+  };
+}

@@ -1,0 +1,741 @@
+<meta charset="utf-8">
+<title>捷運糾察隊原型畫面</title>
+<meta name="claude:search" content="「捷運糾察隊」網頁遊戲的線框圖原型畫面。以台北捷運紅線車廂為舞台的第一人稱觀察遊戲，玩家找出背包不手提、外放短劇、擋門、嚼口香糖的乘客。頁面依序展示標題、行駛中、海報與觀察板、開門下客、巴掌窗口、判定回饋、結算、社群貼文結局，以及手機橫向操作畫面。">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: a spec sheet of numbered screen frames, each a 16:9 wireframe beside its annotation column. */
+:root {
+  --bg: #eef0f2;
+  --sheet: #f8f9fa;
+  --ink: #23272d;
+  --muted: #69707a;
+  --line: #b9bfc7;
+  --frame: #dfe3e8;
+  --wall: #e9ecef;
+  --wall2: #d6dbe1;
+  --floor: #c9ced5;
+  --glass: #5a636e;
+  --led: #1d2126;
+  --ledtext: #ffb347;
+  --platform: #f3eedd;
+  --person: #9aa3ad;
+  --person2: #7f8892;
+  --red: #d7192f;
+  --redsoft: #f6d4d8;
+  --ok: #2f8f5b;
+  --lg: #36a852;
+  --ly: #f2c230;
+  --lo: #f08a24;
+  --lr: #e0312f;
+  --pink: #ff7fb5;
+  --hud: #ffffff;
+  --sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #15181c; --sheet: #1c2026; --ink: #e6e9ed; --muted: #9aa2ad; --line: #3a414a;
+    --frame: #262b32; --wall: #2c3239; --wall2: #353c45; --floor: #3d454f; --glass: #0e1115;
+    --led: #0b0d10; --platform: #4a4638; --person: #6c7682; --person2: #5a636e;
+    --redsoft: #4a1f25; --hud: #ffffff; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #15181c; --sheet: #1c2026; --ink: #e6e9ed; --muted: #9aa2ad; --line: #3a414a;
+  --frame: #262b32; --wall: #2c3239; --wall2: #353c45; --floor: #3d454f; --glass: #0e1115;
+  --led: #0b0d10; --platform: #4a4638; --person: #6c7682; --person2: #5a636e;
+  --redsoft: #4a1f25; --hud: #ffffff; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 15px; line-height: 1.6; }
+.wrap { max-width: 1240px; margin: 0 auto; padding-block: 40px 80px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 48px; }
+header.top { display: grid; gap: 14px; }
+.line-strip { height: 8px; border-radius: 4px; background: var(--red); width: 120px; }
+h1 { font-size: clamp(28px, 5vw, 44px); font-weight: 900; margin: 0; letter-spacing: .02em; text-wrap: balance; }
+.lede { margin: 0; max-width: 62ch; color: var(--muted); }
+.meta { font-family: var(--mono); font-size: 12px; color: var(--muted); letter-spacing: .04em; }
+.toc { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 0; list-style: none; }
+.toc a { display: inline-flex; gap: 6px; align-items: center; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink); text-decoration: none; font-size: 13px; }
+.toc a b { font-family: var(--mono); color: var(--red); font-weight: 600; }
+.toc a:focus-visible, .toc a:hover { border-color: var(--red); outline: none; }
+.legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 18px; height: 12px; border-radius: 3px; border: 2px dashed currentColor; }
+.sw.v { color: var(--red); } .sw.d { color: var(--ok); }
+section.shot { display: grid; grid-template-columns: minmax(0, 2.1fr) minmax(0, 1fr); gap: 24px; align-items: start; scroll-margin-top: 24px; }
+@media (max-width: 860px) { section.shot { grid-template-columns: minmax(0, 1fr); } }
+.shot h2 { margin: 0 0 4px; font-size: 20px; font-weight: 700; display: flex; gap: 10px; align-items: baseline; text-wrap: balance; }
+.shot h2 .code { font-family: var(--mono); font-size: 13px; color: var(--red); font-weight: 600; letter-spacing: .06em; }
+.notes { min-width: 0; }
+.notes ol { margin: 8px 0 0; padding-left: 1.4em; display: grid; gap: 6px; }
+.notes p { margin: 0; color: var(--muted); font-size: 14px; }
+.notes .chg { display: inline-block; margin-top: 10px; font-size: 12px; padding: 2px 8px; border-radius: 4px; background: var(--redsoft); color: var(--ink); }
+.frame { position: relative; width: 100%; max-width: 100%; aspect-ratio: 16 / 9; background: var(--frame); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; container-type: inline-size; }
+.frame.phone { aspect-ratio: 19.5 / 9; border-radius: 28px; border: 10px solid var(--ink); }
+.frame svg { display: block; width: 100%; height: 100%; }
+.tag { position: absolute; top: 8px; right: 10px; font-family: var(--mono); font-size: 11px; color: var(--muted); background: var(--sheet); padding: 1px 6px; border-radius: 4px; }
+svg text { font-family: var(--sans); }
+.ceil { fill: var(--wall2); } .flr { fill: var(--floor); } .wl { fill: var(--wall); stroke: var(--line); stroke-width: 2; }
+.far { fill: var(--wall2); stroke: var(--line); stroke-width: 2; }
+.door { fill: var(--wall2); stroke: var(--ink); stroke-width: 2; }
+.door-open { fill: var(--platform); stroke: var(--ink); stroke-width: 2; }
+.win { fill: var(--glass); stroke: var(--line); stroke-width: 2; }
+.seat { fill: var(--person2); opacity: .5; }
+.led { fill: var(--led); }
+.pole { stroke: var(--muted); stroke-width: 6; stroke-linecap: round; }
+.p-body { fill: var(--person); stroke: var(--ink); stroke-width: 2; }
+.p-head { fill: var(--person); stroke: var(--ink); stroke-width: 2; }
+.p-back { fill: var(--person2); stroke: var(--ink); stroke-width: 2; }
+.bag { fill: #3c6fb5; stroke: var(--ink); stroke-width: 2; }
+.phone-glow { fill: #9fd4ff; opacity: .55; }
+.phone-dev { fill: #222; stroke: #9fd4ff; stroke-width: 2; }
+.bud { fill: #ffffff; stroke: var(--ink); stroke-width: 1.5; }
+.bubble { fill: var(--pink); stroke: var(--ink); stroke-width: 1.5; }
+.mark-v { fill: none; stroke: var(--red); stroke-width: 4; stroke-dasharray: 14 8; }
+.mark-d { fill: none; stroke: var(--ok); stroke-width: 4; stroke-dasharray: 14 8; }
+.lbl-v { fill: var(--red); font-size: 22px; font-weight: 700; }
+.lbl-d { fill: var(--ok); font-size: 22px; font-weight: 700; }
+.lbl { fill: var(--ink); font-size: 22px; }
+.lbl-s { fill: var(--muted); font-size: 18px; }
+.call { fill: var(--sheet); stroke: var(--ink); stroke-width: 2; }
+.num { fill: var(--red); } .num-t { fill: #fff; font-family: var(--mono); font-size: 20px; font-weight: 600; }
+.hud { stroke: var(--hud); fill: none; stroke-width: 3; filter: drop-shadow(0 0 2px rgba(0,0,0,.7)); }
+.hud-f { fill: var(--hud); filter: drop-shadow(0 0 2px rgba(0,0,0,.7)); }
+.hudtext { fill: var(--hud); font-family: var(--mono); font-weight: 600; filter: drop-shadow(0 0 3px rgba(0,0,0,.8)); }
+.btn { fill: rgba(20,22,26,.55); stroke: #fff; stroke-width: 3; }
+.btn-on { fill: var(--red); stroke: #fff; stroke-width: 4; }
+.btn-off { fill: rgba(20,22,26,.35); stroke: rgba(255,255,255,.4); stroke-width: 3; }
+.btn-t { fill: #fff; font-size: 26px; font-weight: 700; }
+.btn-t-off { fill: rgba(255,255,255,.45); font-size: 26px; font-weight: 700; }
+.streak { stroke: #ffd98a; stroke-width: 3; opacity: .7; }
+.city { fill: #8fb3d4; } .bldg { fill: #5f7d99; }
+.board { fill: #fbfbf7; stroke: var(--ink); stroke-width: 2; }
+.tally { stroke: var(--ink); stroke-width: 3; fill: none; stroke-linecap: round; }
+.tally-r { stroke: var(--red); stroke-width: 3; fill: none; stroke-linecap: round; }
+
+/* HTML frames */
+.scr { position: absolute; inset: 0; display: grid; font-size: 2cqi; }
+.title-scr { background: linear-gradient(180deg, var(--wall2), var(--frame)); place-items: center; text-align: center; padding: 4cqi; }
+.title-scr .big { font-size: 9cqi; font-weight: 900; line-height: 1.05; letter-spacing: .04em; }
+.title-scr .big em { font-style: normal; color: var(--red); }
+.title-scr .sub { font-family: var(--mono); font-size: 1.7cqi; color: var(--muted); margin-top: 1cqi; }
+.title-scr .go { margin-top: 2.5cqi; display: inline-block; background: var(--red); color: #fff; font-weight: 700; font-size: 2.2cqi; padding: 1cqi 4cqi; border-radius: 999px; }
+.title-scr .fine { margin-top: 1.4cqi; font-size: 1.3cqi; color: var(--muted); }
+.res { background: rgba(15,17,20,.92); color: #f1f3f5; padding: 3cqi 5cqi; grid-template-columns: 1.3fr 1fr; gap: 4cqi; align-content: center; }
+.res h3 { margin: 0 0 1.2cqi; font-size: 2.2cqi; font-weight: 700; letter-spacing: .04em; color: #c9ced5; }
+.res table { width: 100%; border-collapse: collapse; font-size: 1.7cqi; font-variant-numeric: tabular-nums; }
+.res td, .res th { color: #f1f3f5; padding: .6cqi .4cqi; border-bottom: 1px solid #3a414a; text-align: left; }
+.res th { color: #9aa2ad; font-weight: 500; font-size: 1.35cqi; }
+.res td.n { text-align: right; font-family: var(--mono); }
+.res .titlebox { display: grid; align-content: center; gap: 1cqi; text-align: center; border: 2px solid #f1f3f5; border-radius: 1cqi; padding: 2cqi; }
+.res .titlebox .rank { font-size: 4.6cqi; font-weight: 900; color: #ff5a6a; letter-spacing: .06em; }
+.res .titlebox .score { font-family: var(--mono); font-size: 3cqi; }
+.res .titlebox small { color: #9aa2ad; font-size: 1.3cqi; }
+.res .route { grid-column: 1 / -1; font-family: var(--mono); font-size: 1.3cqi; color: #9aa2ad; }
+.cui { background: #101214; grid-template-columns: 1fr 1fr; gap: 3cqi; padding: 2.4cqi 6cqi; }
+.post { background: #fff; color: #111; border-radius: 1.6cqi; padding: 1.6cqi 1.8cqi; display: grid; gap: .9cqi; align-content: start; font-size: 1.45cqi; line-height: 1.45; min-width: 0; }
+.post .hd { display: flex; align-items: center; gap: .8cqi; }
+.post .brand { font-weight: 900; font-size: 2.1cqi; margin-right: auto; }
+.post .av { width: 3cqi; height: 3cqi; border-radius: 50%; background: #c9ced5; flex: none; }
+.post .who b { display: block; font-size: 1.4cqi; }
+.post .who span { color: #777; font-size: 1.15cqi; }
+.post .pic { aspect-ratio: 16/10; border-radius: 1cqi; background: repeating-linear-gradient(135deg, #b8bec6 0 1cqi, #a9b0b9 1cqi 2cqi); display: grid; place-items: center; color: #333; font-size: 1.2cqi; text-align: center; filter: blur(.04cqi); }
+.post .acts { display: flex; gap: 2cqi; color: #555; font-size: 1.2cqi; font-family: var(--mono); }
+.post .cm { border-top: 1px solid #e4e4e4; padding-top: .6cqi; color: #333; font-size: 1.25cqi; }
+.post .stat { background: #f3f3f3; border-radius: .8cqi; padding: .7cqi 1cqi; font-size: 1.2cqi; color: #333; font-family: var(--mono); }
+.post .end { font-weight: 900; color: #d7192f; font-size: 1.6cqi; }
+.closeups { background: var(--wall); grid-template-columns: 1fr 1.25fr; gap: 3cqi; padding: 3cqi; align-items: stretch; }
+.poster { background: #fff; color: #111; border: 2px solid var(--ink); border-radius: .6cqi; display: grid; grid-template-rows: auto 1fr auto; overflow: hidden; }
+.poster .ph { background: var(--red); color: #fff; padding: 1cqi 1.4cqi; font-weight: 900; font-size: 2.1cqi; letter-spacing: .04em; }
+.poster .pb { display: grid; grid-template-columns: 1fr 1fr; }
+.poster .pb > div { display: grid; place-items: center; text-align: center; padding: 1cqi; gap: .6cqi; font-size: 1.35cqi; }
+.poster .pb > div + div { border-left: 2px dashed #bbb; }
+.poster .pb .mk { font-size: 4cqi; line-height: 1; font-weight: 900; }
+.poster .no .mk { color: #d7192f; } .poster .yes .mk { color: #2f8f5b; }
+.poster .fig { width: 9cqi; height: 12cqi; }
+.poster .pf { font-size: 1.1cqi; color: #666; padding: .6cqi 1.4cqi; border-top: 1px solid #ddd; }
+.wb { background: #fbfbf7; color: #222; border: 3px solid #8a9099; border-radius: .6cqi; padding: 1.6cqi 2cqi; display: grid; grid-template-columns: 1fr 1fr; gap: 2cqi; font-size: 1.5cqi; }
+.wb h4 { margin: 0 0 .8cqi; font-size: 1.7cqi; font-weight: 900; }
+.wb .row { display: flex; justify-content: space-between; align-items: center; padding: .5cqi 0; border-bottom: 1px dashed #ccc; gap: 1cqi; }
+.wb .row svg { width: 9cqi; height: 3cqi; flex: none; }
+.wb .right { border-left: 2px solid #ddd; padding-left: 2cqi; }
+.wb .warn { color: #d7192f; font-weight: 700; font-size: 1.3cqi; margin-top: 1cqi; }
+.wb .cap { grid-column: 1/-1; font-size: 1.2cqi; color: #777; }
+.open { display: grid; gap: 10px; padding: 20px; border: 1px solid var(--line); border-radius: 8px; background: var(--sheet); }
+.open h2 { margin: 0; font-size: 18px; }
+.open ol { margin: 0; padding-left: 1.4em; display: grid; gap: 6px; }
+footer { color: var(--muted); font-size: 13px; }
+@media (prefers-reduced-motion: no-preference) { .toc a { transition: border-color .15s; } }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div class="line-strip" aria-hidden="true"></div>
+    <div class="meta">MRT-VIGILANTE · 線框圖 v1 · 2026-12-18 · 對應 SPEC.md</div>
+    <h1>捷運糾察隊 原型畫面</h1>
+    <p class="lede">桌機 8 張、手機橫向 2 張。這是示意線框，不是最終美術。虛線框和標籤只為了說明，遊戲中不會顯示。畫面上沒有北捷、Threads 或 Meta 的標誌。</p>
+    <div class="legend">
+      <span><i class="sw v"></i>違規者</span>
+      <span><i class="sw d"></i>干擾者（合法）</span>
+      <span><svg width="18" height="18" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="14" fill="#d7192f"/></svg>對照右欄說明</span>
+    </div>
+    <ul class="toc">
+      <li><a href="#d1"><b>D1</b>標題</a></li>
+      <li><a href="#d2"><b>D2</b>行駛中</a></li>
+      <li><a href="#d3"><b>D3</b>海報與觀察板</a></li>
+      <li><a href="#d4"><b>D4</b>開門下客</a></li>
+      <li><a href="#d5"><b>D5</b>巴掌窗口</a></li>
+      <li><a href="#d6"><b>D6</b>打對與打錯</a></li>
+      <li><a href="#d7"><b>D7</b>結算</a></li>
+      <li><a href="#d8"><b>D8</b>上脆結局</a></li>
+      <li><a href="#m1"><b>M1</b>手機行駛中</a></li>
+      <li><a href="#m2"><b>M2</b>手機巴掌窗口</a></li>
+    </ul>
+  </header>
+
+  <section class="shot" id="d1">
+    <div class="frame">
+      <div class="scr title-scr">
+        <div>
+          <div class="big">捷運<em>糾察隊</em></div>
+          <div class="sub">R03 台北101/世貿 → R28 淡水 · 26 站 · 10:00</div>
+          <svg viewBox="0 0 1000 70" style="width:70cqi;height:auto;margin-top:2cqi" aria-label="紅線 26 站示意">
+            <line x1="20" y1="30" x2="980" y2="30" stroke="#d7192f" stroke-width="8" stroke-linecap="round"/>
+            <g id="title-dots"></g>
+          </svg>
+          <div class="go">上車 ▶</div>
+          <div class="fine">規則都寫在車廂牆上的海報裡 · 桌機：WASD／滑鼠／E 拍肩／左鍵巴掌</div>
+        </div>
+      </div>
+      <span class="tag">1600×900</span>
+    </div>
+    <div class="notes">
+      <h2><span class="code">D1</span>標題畫面</h2>
+      <p>只有標題、路線和「上車」按鈕。按下後直接進入 D2，列車從台北101 出發。</p>
+      <ol>
+        <li>路線條上的 26 個點是紅線站序，轉乘站的點比較大。</li>
+        <li>沒有糾察手冊。按 Q36，規則改由車廂裡的海報說明（D3）。</li>
+        <li>桌機按下「上車」時同時要求 Pointer Lock。</li>
+      </ol>
+      <span class="chg">原本是「標題與糾察手冊」，因為 Q36 拿掉了手冊</span>
+    </div>
+  </section>
+
+  <section class="shot" id="d2">
+    <div class="frame"><svg id="s-d2" viewBox="0 0 1600 900" role="img" aria-label="行駛中的車廂第一人稱畫面"></svg><span class="tag">1600×900</span></div>
+    <div class="notes">
+      <h2><span class="code">D2</span>行駛中（R04 → R05 大安）</h2>
+      <p>HUD 只有畫面中央的準心，其他資訊都在場景裡。</p>
+      <ol>
+        <li>車門上方的 LED 跑馬燈輪流顯示下一站和開門側；下方的光條目前是橘燈（車上 24 到 35 人）。8 個門的光條同步。</li>
+        <li>背包背在背後，又是橘燈，所以違規成立。</li>
+        <li>背包背在胸前，是干擾者。</li>
+        <li>外放 AI 短劇：靠近時聲音從左邊傳來，手機螢幕發光。</li>
+        <li>宣導海報掛在兩側車門之間，玩家得走過去才看得清楚（見 D3）。</li>
+        <li>前端連通道上方的觀察板，遠看只看得到有沒有劃記。</li>
+        <li>地下段的窗外是隧道和一閃而過的燈。</li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="shot" id="d3">
+    <div class="frame">
+      <div class="scr closeups">
+        <div class="poster">
+          <div class="ph">車廂擁擠時　背包請手提</div>
+          <div class="pb">
+            <div class="no"><span class="mk">✕</span><svg class="fig" viewBox="0 0 90 120" aria-hidden="true"><circle cx="45" cy="20" r="14" fill="#9aa3ad" stroke="#222" stroke-width="2"/><rect x="25" y="36" width="40" height="55" rx="10" fill="#9aa3ad" stroke="#222" stroke-width="2"/><rect x="52" y="40" width="26" height="40" rx="6" fill="#3c6fb5" stroke="#222" stroke-width="2"/><line x1="35" y1="91" x2="33" y2="118" stroke="#222" stroke-width="5"/><line x1="55" y1="91" x2="57" y2="118" stroke="#222" stroke-width="5"/></svg>擠的時候背在背後</div>
+            <div class="yes"><span class="mk">○</span><svg class="fig" viewBox="0 0 90 120" aria-hidden="true"><circle cx="45" cy="20" r="14" fill="#9aa3ad" stroke="#222" stroke-width="2"/><rect x="25" y="36" width="40" height="55" rx="10" fill="#9aa3ad" stroke="#222" stroke-width="2"/><rect x="30" y="52" width="30" height="34" rx="6" fill="#3c6fb5" stroke="#222" stroke-width="2"/><line x1="35" y1="91" x2="33" y2="118" stroke="#222" stroke-width="5"/><line x1="55" y1="91" x2="57" y2="118" stroke="#222" stroke-width="5"/></svg>背在胸前或拿在手上</div>
+          </div>
+          <div class="pf">橘燈、紅燈時請把背包拿下來 · 捷運糾察隊 宣導</div>
+        </div>
+        <div class="wb">
+          <div>
+            <h4>抓到了</h4>
+            <div class="row">背包不手提<svg viewBox="0 0 90 30" aria-hidden="true"><path class="tally" d="M4 4h22M15 4v22M15 14h9"/></svg></div>
+            <div class="row">外放短劇<svg viewBox="0 0 90 30" aria-hidden="true"><path class="tally" d="M4 6h22"/></svg></div>
+            <div class="row">死守門口<svg viewBox="0 0 90 30" aria-hidden="true"></svg></div>
+            <div class="row">嚼口香糖<svg viewBox="0 0 90 30" aria-hidden="true"><path class="tally" d="M4 6h22M15 6v20"/></svg></div>
+          </div>
+          <div class="right">
+            <h4>你的失誤</h4>
+            <div class="row">打錯人 /3<svg viewBox="0 0 90 30" aria-hidden="true"><path class="tally-r" d="M4 6h22"/></svg></div>
+            <div class="row">亂拍肩 /6<svg viewBox="0 0 90 30" aria-hidden="true"><path class="tally-r" d="M4 4h22M15 4v22M15 14h9M8 14v12M2 26h26"/><path class="tally-r" d="M40 4h22"/></svg></div>
+            <div class="warn">寫滿就會被 PO 上脆</div>
+          </div>
+          <div class="cap">連通道上方的乘客觀察板，用白板筆畫正字。每多一筆失誤，旁邊乘客會「嘖」一聲。</div>
+        </div>
+      </div>
+      <span class="tag">特寫</span>
+    </div>
+    <div class="notes">
+      <h2><span class="code">D3</span>海報與觀察板特寫</h2>
+      <p>玩家走近牆面時看到的樣子。這兩樣東西取代了 HUD 和新手教學。</p>
+      <ol>
+        <li>4 張海報各講一種違規，左邊 ✕ 是違規，右邊 ○ 是合法的樣子。這裡以背包為例，另外三張是：插耳機、先退出門外、口香糖。</li>
+        <li>觀察板的左半記錄抓到的人，右半記錄你的失誤（Q42）。「打錯人」第 3 筆、「亂拍肩」第 7 筆就會觸發結局。</li>
+        <li>畫面上的記號是正字的筆畫：上面這個例子是背包 3 筆、短劇 1 筆、口香糖 2 筆；打錯 1 次、亂拍 6 次。</li>
+      </ol>
+      <span class="chg">新增的畫面，取代原本的「糾察手冊」</span>
+    </div>
+  </section>
+
+  <section class="shot" id="d4">
+    <div class="frame"><svg id="s-d4" viewBox="0 0 1600 900" role="img" aria-label="開門下客的瞬間"></svg><span class="tag">1600×900</span></div>
+    <div class="notes">
+      <h2><span class="code">D4</span>開門下客（R10 台北車站，左側開門）</h2>
+      <p>擋門違規在「他那一側開門後 0.3 秒到 5 秒關門」這段時間成立，不論有沒有人上下車；行駛中或另一側開門時不算。</p>
+      <ol>
+        <li>擋門違規者卡在門口正中間，從開門到關門都不讓開，頭上一直冒著「……」，上下車的人從他兩側擠過去。</li>
+        <li>干擾者原本站在門邊，開門後先退到月台上讓人上下車，等上下車結束再回原位。</li>
+        <li>下車的人流方向。</li>
+        <li>光條是紅燈，代表擁擠，這時人群會讓玩家走得更慢。</li>
+      </ol>
+      <p style="margin-top:10px">要在關門前打到擋門的人，玩家最好事先站在他旁邊。擋門違規者會連續坐 3 到 4 站、他那一側每次開門都擋門，所以玩家這一站認出他，下一站就能先站好位。</p>
+    </div>
+  </section>
+
+  <section class="shot" id="d5">
+    <div class="frame"><svg id="s-d5" viewBox="0 0 1600 900" role="img" aria-label="拍肩後的巴掌窗口"></svg><span class="tag">1600×900</span></div>
+    <div class="notes">
+      <h2><span class="code">D5</span>巴掌窗口</h2>
+      <p>按 E 拍肩 → 0.5 秒後對方轉頭 → 準心外圈出現 2 秒的倒數環。</p>
+      <ol>
+        <li>倒數環從滿圈逐漸減少，數字是剩下的秒數。</li>
+        <li>對方臉上的「？」表示他疑惑；這位正在嚼口香糖，吹出泡泡。</li>
+        <li>時間到還沒打，就算一次白拍，觀察板「亂拍肩」多一筆。</li>
+        <li>「左鍵 巴掌」的提示只在整局第一次開啟窗口時出現。</li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="shot" id="d6">
+    <div class="frame"><svg id="s-d6" viewBox="0 0 1600 900" role="img" aria-label="打對與打錯的回饋對照"></svg><span class="tag">左右對照</span></div>
+    <div class="notes">
+      <h2><span class="code">D6</span>打對與打錯</h2>
+      <p>左半是打對，右半是打錯。實際遊戲中，兩種情況各自是一整個畫面。</p>
+      <ol>
+        <li>打對：卡通大手、「啪！」、星星、紅手印，並浮出 +100。對方隨即改正，例如把口香糖吐進衛生紙。</li>
+        <li>違規成立後 2 秒內打對，再加「眼明手快 +50」。口香糖從放進嘴裡那刻起算（SPEC §6）。</li>
+        <li>打錯：對方罵回來，周圍乘客投以白眼，畫面晃一下，出現「嘖」，並浮出 −150。</li>
+        <li>分數只浮出約 1 秒就消失；不顯示常駐的計數器，打錯的次數只記在觀察板上。</li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="shot" id="d7">
+    <div class="frame">
+      <div class="scr res">
+        <div>
+          <h3>抵達 R28 淡水 · 本趟紀錄</h3>
+          <table>
+            <thead><tr><th>違規</th><th>抓到</th><th>漏網</th></tr></thead>
+            <tbody>
+              <tr><td>背包不手提</td><td class="n">3</td><td class="n">1</td></tr>
+              <tr><td>外放 AI 短劇</td><td class="n">3</td><td class="n">0</td></tr>
+              <tr><td>死守門口</td><td class="n">1</td><td class="n">2</td></tr>
+              <tr><td>嚼口香糖</td><td class="n">2</td><td class="n">1</td></tr>
+              <tr><td>打錯人</td><td class="n">2</td><td class="n">—</td></tr>
+              <tr><td>亂拍肩</td><td class="n">4</td><td class="n">—</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="titlebox">
+          <small>抓到 9 / 13 · 69%</small>
+          <div class="rank">熱心乘客</div>
+          <div class="score">700 分</div>
+          <small>再抓 1 人就是「捷運糾察隊長」</small>
+        </div>
+        <div class="route">打對 9 × 100 + 眼明手快 2 × 50 − 打錯 2 × 150 = 700 · 範例數字</div>
+      </div>
+      <span class="tag">1600×900</span>
+    </div>
+    <div class="notes">
+      <h2><span class="code">D7</span>結算（正常抵達淡水）</h2>
+      <ol>
+        <li>四種違規分別列出抓到和漏網的人數，漏網不扣分。</li>
+        <li>稱號依抓到的比例決定：90% 以上「紅線判官」、70% 以上「捷運糾察隊長」、40% 以上「熱心乘客」，未滿 40% 是「冷漠路人」。</li>
+        <li>底部列出計分算式，讓玩家看懂分數怎麼來。</li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="shot" id="d8">
+    <div class="frame">
+      <div class="scr cui">
+        <div class="post">
+          <div class="hd"><span class="brand">脆</span><span style="font-size:1.1cqi;color:#777">戲仿介面</span></div>
+          <div class="hd"><span class="av"></span><span class="who"><b>redline_daily_8</b><span>3 分鐘前 · 淡水信義線</span></span></div>
+          <div>捷運暴力男又出現了😡 剛剛在雙連附近連續打了三個人，第三個是我……有人認得嗎</div>
+          <div class="pic">［模糊偷拍：你舉起手的背影］</div>
+          <div class="acts">♡ 2.1萬　💬 864　↻ 3,102</div>
+          <div class="cm">「紅線最近怎麼了」「已截圖報警」</div>
+          <div class="stat">抓到 5 · 打錯 3/3 · 亂拍 2/6 · 停在 R12</div>
+          <div class="end">遊戲中止：你被肉搜了</div>
+        </div>
+        <div class="post">
+          <div class="hd"><span class="brand">脆</span><span style="font-size:1.1cqi;color:#777">戲仿介面</span></div>
+          <div class="hd"><span class="av"></span><span class="who"><b>tamsui_girl_0921</b><span>剛剛 · 淡水信義線</span></span></div>
+          <div>捷運上有個怪人一直拍陌生人的肩膀，拍完又不講話😨 大家搭紅線小心</div>
+          <div class="pic">［模糊偷拍：你伸手的樣子］</div>
+          <div class="acts">♡ 8,450　💬 391　↻ 977</div>
+          <div class="cm">「是在玩什麼挑戰嗎」「好像在劍潭有看到」</div>
+          <div class="stat">抓到 7 · 打錯 1/3 · 亂拍 7/6 · 停在 R15</div>
+          <div class="end">遊戲中止：你被當成怪人</div>
+        </div>
+      </div>
+      <span class="tag">結局 A ｜ 結局 B</span>
+    </div>
+    <div class="notes">
+      <h2><span class="code">D8</span>上脆結局</h2>
+      <p>左邊是結局 A（打錯第 3 人），右邊是結局 B（第 7 次白拍）。兩種結局各是獨立的畫面。</p>
+      <ol>
+        <li>「脆」是台灣網友對 Threads 的暱稱，這裡只用文字，不使用 Threads 或 Meta 的 logo，版面也是戲仿。</li>
+        <li>帳號名稱和留言都是虛構的。</li>
+        <li>貼文下方附上當下的結算數據和停下來的站。</li>
+      </ol>
+      <span class="chg">原本兩個結局各畫一張，這裡併成一張對照</span>
+    </div>
+  </section>
+
+  <section class="shot" id="m1">
+    <div class="frame phone"><svg id="s-m1" viewBox="0 0 1950 900" role="img" aria-label="手機橫向行駛中"></svg></div>
+    <div class="notes">
+      <h2><span class="code">M1</span>手機橫向 · 行駛中</h2>
+      <ol>
+        <li>左下是虛擬搖桿，控制移動。</li>
+        <li>右半螢幕拖曳可以轉視角，拖曳範圍不包含按鈕。</li>
+        <li>右下有兩顆按鈕：拍肩、巴掌（2026-12-18 拿掉「蹲」）。巴掌鈕在窗口以外是灰色、按了沒反應。</li>
+        <li>左上是暫停鈕。手機轉成直向時，畫面會改成「請把手機轉成橫向」。</li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="shot" id="m2">
+    <div class="frame phone"><svg id="s-m2" viewBox="0 0 1950 900" role="img" aria-label="手機橫向巴掌窗口"></svg></div>
+    <div class="notes">
+      <h2><span class="code">M2</span>手機橫向 · 巴掌窗口</h2>
+      <ol>
+        <li>拍肩之後，巴掌鈕亮成紅色，外圈是 2 秒的倒數環，跟桌機準心的倒數環同步。</li>
+        <li>這時拍肩鈕變灰，因為同一時間只能拍一個人。</li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="open">
+    <h2>2026-12-18 定案（Q43–Q49）</h2>
+    <ol>
+      <li>眼明手快 +50 保留「違規成立後 2 秒內」；口香糖和短劇改成上車後第 1 到 3 站才開始違規，從那一刻起算。</li>
+      <li>擋門違規者連續坐 3 到 4 站，他那一側每次開門都擋門。</li>
+      <li>只有違規確實成立過的人，才算進結算的分母。</li>
+      <li>短劇的聲音用 macOS 的 <code>say</code> 預先產生音檔。</li>
+      <li>「同時最多 3 位」是指同時處於違規成立狀態的人數。</li>
+      <li>允許短暫浮出的分數，以及第一次出現的按鍵提示。</li>
+      <li>暫定的參數先照 SPEC §9 做，之後再調。</li>
+    </ol>
+  </section>
+
+  <footer>捷運糾察隊 · 線框圖只供討論，站名和開門側依 SPEC §2。</footer>
+</div>
+
+<script>
+(() => {
+  const NS = 'http://www.w3.org/2000/svg';
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const pts = a => a.map(p => p.map(v => v.toFixed(1)).join(',')).join(' ');
+
+  // perspective box: near plane = full frame, far plane = gangway wall
+  function geo(W) { return { W, fx0: W / 2 - 190, fx1: W / 2 + 190, nyT: 30, nyB: 870, fyT: 300, fyB: 565 }; }
+  const yF = (g, t) => lerp(g.nyB, g.fyB, t), yC = (g, t) => lerp(g.nyT, g.fyT, t);
+  const L = (g, t, h) => [lerp(0, g.fx0, t), lerp(yF(g, t), yC(g, t), h)];
+  const R = (g, t, h) => [lerp(g.W, g.fx1, t), lerp(yF(g, t), yC(g, t), h)];
+  const F = (g, t, u) => [lerp(lerp(0, g.fx0, t), lerp(g.W, g.fx1, t), u), yF(g, t)];
+  const quad = (P, g, t1, t2, h1, h2) => pts([P(g, t1, h1), P(g, t2, h1), P(g, t2, h2), P(g, t1, h2)]);
+
+  const DOORS = [[0.02, 0.17], [0.42, 0.52], [0.66, 0.72], [0.81, 0.85]];
+  const LIGHT = { g: 'var(--lg)', y: 'var(--ly)', o: 'var(--lo)', r: 'var(--lr)' };
+
+  function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+  function car(g, o) {
+    let s = '';
+    s += `<polygon class="ceil" points="${pts([[0, 0], [g.W, 0], [g.fx1, g.fyT], [g.fx0, g.fyT]])}"/>`;
+    s += `<polygon class="flr" points="${pts([[0, 900], [g.W, 900], [g.fx1, g.fyB], [g.fx0, g.fyB]])}"/>`;
+    s += `<polygon class="wl" points="${pts([[0, 0], [g.fx0, g.fyT], [g.fx0, g.fyB], [0, 900]])}"/>`;
+    s += `<polygon class="wl" points="${pts([[g.W, 0], [g.fx1, g.fyT], [g.fx1, g.fyB], [g.W, 900]])}"/>`;
+    s += `<rect class="far" x="${g.fx0}" y="${g.fyT}" width="${g.fx1 - g.fx0}" height="${g.fyB - g.fyT}"/>`;
+    // gangway opening + next car
+    const cx = g.W / 2;
+    s += `<rect x="${cx - 60}" y="${g.fyT + 95}" width="120" height="${g.fyB - g.fyT - 95}" fill="var(--wall2)" stroke="var(--ink)" stroke-width="2"/>`;
+    s += `<rect x="${cx - 38}" y="${g.fyT + 115}" width="76" height="${g.fyB - g.fyT - 115}" fill="var(--floor)" opacity=".6"/>`;
+    // observation board above gangway
+    s += `<rect class="board" x="${cx - 120}" y="${g.fyT + 18}" width="240" height="64" rx="4"/>`;
+    s += `<line x1="${cx}" y1="${g.fyT + 24}" x2="${cx}" y2="${g.fyT + 76}" stroke="#bbb" stroke-width="2"/>`;
+    s += `<path class="tally" d="M${cx - 100} ${g.fyT + 40}h16M${cx - 92} ${g.fyT + 40}v16" />`;
+    s += `<path class="tally-r" d="M${cx + 20} ${g.fyT + 40}h16" />`;
+    // windows (between doors) and doors, both sides
+    const spans = [[0.17, 0.42], [0.52, 0.66], [0.72, 0.81], [0.85, 0.98]];
+    for (const P of [L, R]) {
+      for (const [a, b] of spans) {
+        s += `<polygon class="win" points="${quad(P, g, a + 0.01, b - 0.01, 0.44, 0.74)}"/>`;
+        s += `<polygon class="seat" points="${quad(P, g, a + 0.005, b - 0.005, 0, 0.2)}"/>`;
+        if (o.window === 'tunnel') {
+          const [x1, y1] = P(g, a + 0.02, 0.6), [x2, y2] = P(g, b - 0.02, 0.62);
+          s += `<line class="streak" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
+        } else if (o.window === 'city') {
+          const [x1, y1] = P(g, a + 0.02, 0.48), [x2, y2] = P(g, b - 0.02, 0.56);
+          s += `<polygon class="bldg" points="${pts([[x1, y1], [x2, y2], P(g, b - 0.02, 0.45), P(g, a + 0.02, 0.45)])}"/>`;
+        }
+      }
+      DOORS.forEach(([a, b], i) => {
+        const open = o.open && ((o.open === 'L' && P === L) || (o.open === 'R' && P === R));
+        s += `<polygon class="${open ? 'door-open' : 'door'}" points="${quad(P, g, a, b, 0, 0.76)}"/>`;
+        if (!open) {
+          const m = (a + b) / 2;
+          const [x1, y1] = P(g, m, 0), [x2, y2] = P(g, m, 0.76);
+          s += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--ink)" stroke-width="2"/>`;
+          s += `<polygon class="win" points="${quad(P, g, a + (b - a) * 0.12, m - (b - a) * 0.06, 0.42, 0.7)}"/>`;
+          s += `<polygon class="win" points="${quad(P, g, m + (b - a) * 0.06, b - (b - a) * 0.12, 0.42, 0.7)}"/>`;
+        }
+        s += `<polygon class="led" points="${quad(P, g, a + 0.005, b - 0.005, 0.84, 0.93)}"/>`;
+        s += `<polygon fill="${LIGHT[o.light]}" points="${quad(P, g, a + 0.005, b - 0.005, 0.8, 0.83)}"/>`;
+      });
+    }
+    // poster on right wall between doors 1-2
+    s += `<polygon fill="#fff" stroke="var(--ink)" stroke-width="2" points="${quad(R, g, 0.25, 0.36, 0.76, 0.98)}"/>`;
+    s += `<polygon fill="var(--red)" points="${quad(R, g, 0.25, 0.36, 0.93, 0.98)}"/>`;
+    s += `<polygon fill="#fff" stroke="var(--ink)" stroke-width="2" points="${quad(L, g, 0.55, 0.63, 0.76, 0.98)}"/>`;
+    s += `<polygon fill="var(--red)" points="${quad(L, g, 0.55, 0.63, 0.93, 0.98)}"/>`;
+    // poles
+    for (const [t, u] of [[0.3, 0.3], [0.3, 0.7], [0.6, 0.35], [0.6, 0.65]]) {
+      const [x, y] = F(g, t, u);
+      s += `<line class="pole" x1="${x}" y1="${y}" x2="${x}" y2="${yC(g, t)}"/>`;
+    }
+    return s;
+  }
+
+  // person standing at floor depth t, lateral u
+  function person(g, t, u, o = {}) {
+    const [x, y] = F(g, t, u);
+    const H = (yF(g, t) - yC(g, t)) * 0.74 * (o.k || 1);
+    const hr = H * 0.075, sw = H * 0.27, top = y - H;
+    const facing = o.face || 'away';
+    let s = `<g>`;
+    if (o.bag === 'back' && facing === 'away') { /* drawn after body */ }
+    // legs
+    s += `<line x1="${x - sw * 0.2}" y1="${y - H * 0.46}" x2="${x - sw * 0.22}" y2="${y}" stroke="var(--ink)" stroke-width="${Math.max(3, H * 0.05)}" stroke-linecap="round"/>`;
+    s += `<line x1="${x + sw * 0.2}" y1="${y - H * 0.46}" x2="${x + sw * 0.22}" y2="${y}" stroke="var(--ink)" stroke-width="${Math.max(3, H * 0.05)}" stroke-linecap="round"/>`;
+    s += `<rect class="${facing === 'away' ? 'p-back' : 'p-body'}" x="${x - sw / 2}" y="${top + hr * 2.2}" width="${sw}" height="${H * 0.42}" rx="${sw * 0.22}"/>`;
+    s += `<circle class="p-head" cx="${x}" cy="${top + hr}" r="${hr}"/>`;
+    if (facing !== 'away') {
+      s += `<circle cx="${x - hr * 0.35}" cy="${top + hr * 0.9}" r="${hr * 0.1}" fill="var(--ink)"/><circle cx="${x + hr * 0.35}" cy="${top + hr * 0.9}" r="${hr * 0.1}" fill="var(--ink)"/>`;
+      s += `<path d="M${x - hr * 0.3} ${top + hr * 1.4} q${hr * 0.3} ${o.chew ? hr * 0.25 : 0.1} ${hr * 0.6} 0" stroke="var(--ink)" stroke-width="${Math.max(2, hr * 0.08)}" fill="none"/>`;
+    }
+    if (o.bag === 'back' && facing === 'away') s += `<rect class="bag" x="${x - sw * 0.34}" y="${top + hr * 2.6}" width="${sw * 0.68}" height="${H * 0.3}" rx="${sw * 0.12}"/>`;
+    if (o.bag === 'front') s += `<rect class="bag" x="${x - sw * 0.3}" y="${top + hr * 3.2}" width="${sw * 0.6}" height="${H * 0.24}" rx="${sw * 0.1}"/>`;
+    if (o.phone) {
+      s += `<circle class="phone-glow" cx="${x + sw * 0.1}" cy="${top + H * 0.3}" r="${H * 0.09}"/>`;
+      s += `<rect class="phone-dev" x="${x + sw * 0.02}" y="${top + H * 0.25}" width="${H * 0.045}" height="${H * 0.08}" rx="3"/>`;
+    }
+    if (o.buds) { s += `<circle class="bud" cx="${x - hr * 0.95}" cy="${top + hr * 1.1}" r="${hr * 0.18}"/><circle class="bud" cx="${x + hr * 0.95}" cy="${top + hr * 1.1}" r="${hr * 0.18}"/>`; }
+    if (o.gum) s += `<circle class="bubble" cx="${x + hr * 0.15}" cy="${top + hr * 1.75}" r="${hr * 0.45}"/>`;
+    if (o.dots) s += `<g><rect class="call" x="${x - hr * 1.2}" y="${top - hr * 2}" width="${hr * 2.4}" height="${hr * 1.2}" rx="${hr * 0.5}"/><text x="${x}" y="${top - hr * 1.1}" text-anchor="middle" class="lbl" style="font-size:${hr * 0.9}px">……</text></g>`;
+    if (o.q) s += `<text x="${x + hr * 1.3}" y="${top - hr * 0.2}" class="lbl-v" style="font-size:${hr * 1.4}px">？</text>`;
+    if (o.mark) {
+      const cls = o.mark === 'v' ? 'mark-v' : 'mark-d';
+      s += `<rect class="${cls}" x="${x - sw * 0.8}" y="${top - hr * 0.6}" width="${sw * 1.6}" height="${H + hr * 0.8}" rx="${sw * 0.3}"/>`;
+      if (o.label) {
+        const lx = o.lx ?? x, ly = o.ly ?? top - hr * 1.2;
+        s += `<text x="${lx}" y="${ly}" text-anchor="middle" class="${o.mark === 'v' ? 'lbl-v' : 'lbl-d'}">${o.label}</text>`;
+      }
+    }
+    if (o.n) s += num(o.nx ?? x + sw * 0.8, o.ny ?? top, o.n);
+    return s + `</g>`;
+  }
+  const num = (x, y, n) => `<circle class="num" cx="${x}" cy="${y}" r="17"/><text class="num-t" x="${x}" y="${y + 7}" text-anchor="middle">${n}</text>`;
+
+  function crowd(g, n, seed, avoid = []) {
+    const r = rng(seed); const out = [];
+    let guard = 0;
+    while (out.length < n && guard++ < 2000) {
+      const t = 0.3 + r() * 0.62, u = 0.1 + r() * 0.8;
+      if (t > 0.35 && Math.abs(u - 0.5) < 0.16) continue; // keep the aisle open toward the gangway board
+      if (avoid.some(([at, au]) => Math.abs(at - t) < 0.08 && Math.abs(au - u) < 0.14)) continue;
+      if (out.some(p => Math.abs(p.t - t) < 0.05 && Math.abs(p.u - u) < 0.08)) continue;
+      out.push({ t, u, o: { face: r() < 0.5 ? 'away' : 'front', phone: r() < 0.25 } });
+    }
+    return out;
+  }
+
+  function people(g, list) {
+    return list.sort((a, b) => b.t - a.t).map(p => person(g, p.t, p.u, p.o)).join('');
+  }
+
+  function crosshair(x, y) { return `<circle class="hud" cx="${x}" cy="${y}" r="10"/><circle class="hud-f" cx="${x}" cy="${y}" r="2.5"/>`; }
+
+  function ledInset(x, y, txt, sub, light, name) {
+    return `<g><rect class="call" x="${x}" y="${y}" width="470" height="122" rx="8"/>
+      <rect x="${x + 14}" y="${y + 14}" width="442" height="54" rx="4" fill="var(--led)"/>
+      <text x="${x + 30}" y="${y + 50}" fill="var(--ledtext)" style="font-family:var(--mono);font-size:24px;font-weight:600">${txt}</text>
+      <rect x="${x + 14}" y="${y + 74}" width="442" height="12" rx="3" fill="${LIGHT[light]}"/>
+      <text x="${x + 14}" y="${y + 112}" class="lbl-s">${sub} · 光條：${name}</text></g>`;
+  }
+
+  function burst(cx, cy, r1, r2, n) {
+    const a = [];
+    for (let i = 0; i < n * 2; i++) { const r = i % 2 ? r1 : r2, th = Math.PI * i / n; a.push([cx + Math.cos(th) * r, cy + Math.sin(th) * r]); }
+    return pts(a);
+  }
+
+  const set = (id, s) => { const el = document.getElementById(id); if (el) el.innerHTML = s; };
+
+  // D1 dots
+  (() => {
+    const transfer = new Set([2, 4, 5, 7, 8, 10, 19, 24]);
+    let s = '';
+    for (let i = 0; i < 26; i++) {
+      const x = 20 + i * (960 / 25);
+      s += `<circle cx="${x}" cy="30" r="${transfer.has(i) ? 10 : 6}" fill="#fff" stroke="#d7192f" stroke-width="4"/>`;
+    }
+    s += `<text x="20" y="64" font-size="16" fill="currentColor" text-anchor="start">台北101/世貿</text><text x="980" y="64" font-size="16" text-anchor="end" fill="currentColor">淡水</text>`;
+    set('title-dots', s);
+  })();
+
+  // D2 driving
+  (() => {
+    const g = geo(1600);
+    let s = car(g, { light: 'o', window: 'tunnel' });
+    const key = [
+      { t: 0.3, u: 0.3, o: { face: 'away', bag: 'back', mark: 'v', label: '背包不手提', n: 2 } },
+      { t: 0.5, u: 0.72, o: { face: 'front', bag: 'front', mark: 'd', label: '胸前背包（合法）', n: 3 } },
+      { t: 0.22, u: 0.2, o: { face: 'front', phone: true, mark: 'v', label: '外放短劇', lx: 250, ly: 520, n: 4, nx: 250, ny: 470 } },
+    ];
+    const extra = crowd(g, 16, 7, key.map(k => [k.t, k.u]));
+    s += people(g, [...extra, ...key]);
+    // sound waves from drama
+    const [dx, dy] = F(g, 0.22, 0.2);
+    s += `<path d="M${dx + 70} ${dy - 400} q20 20 0 40 M${dx + 88} ${dy - 415} q32 35 0 70" stroke="var(--red)" stroke-width="4" fill="none"/>`;
+    s += `<g><rect class="call" x="${dx - 120}" y="${dy - 720}" width="360" height="44" rx="10"/><text x="${dx + 60}" y="${dy - 690}" text-anchor="middle" class="lbl-v" style="font-size:20px">♪「女人，你成功引起了我的注意」</text></g>`;
+    s += ledInset(700, 30, '下一站 R05 大安 Daan ◀', '車門上方 LED 跑馬燈', 'o', '橘（略多）');
+    s += num(686, 50, 1);
+    const [px, py] = R(g, 0.3, 0.98); s += num(px - 10, py - 10, 5);
+    s += num(g.W / 2 + 150, g.fyT + 30, 6);
+    const [wx, wy] = L(g, 0.3, 0.6); s += num(wx, wy - 40, 7);
+    s += crosshair(800, 450);
+    set('s-d2', s);
+  })();
+
+  // D4 door open
+  (() => {
+    const g = geo(1600);
+    let s = car(g, { light: 'r', window: 'tunnel', open: 'L' });
+    // platform figures inside door 2 region
+    const [dx1, dy1] = L(g, 0.47, 0.0);
+    s += `<text x="${dx1 - 30}" y="${dy1 - 260}" class="lbl-s">月台</text>`;
+    const key = [
+      { t: 0.12, u: 0.08, o: { face: 'front', dots: true, mark: 'v', label: '死守門口', lx: 210, ly: 100, n: 1, nx: 300, ny: 140 } },
+      { t: 0.47, u: 0.02, o: { face: 'front', mark: 'd', label: '已退出門外（合法）', lx: 330, ly: 380, n: 2, nx: 330, ny: 410 } },
+    ];
+    const extra = crowd(g, 26, 21, [[0.12, 0.08], [0.47, 0.02], [0.12, 0.22]]);
+    s += people(g, [...extra, ...key]);
+    // alighting flow arrows
+    s += `<path d="M560 760 C 420 740, 330 720, 230 700" stroke="var(--red)" stroke-width="6" fill="none" marker-end="url(#ah)"/>`;
+    s += `<path d="M620 700 C 520 640, 420 600, 330 560" stroke="var(--red)" stroke-width="6" fill="none" marker-end="url(#ah)"/>`;
+    s += `<defs><marker id="ah" markerWidth="10" markerHeight="10" refX="6" refY="5" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--red)"/></marker></defs>`;
+    s += num(600, 790, 3);
+    s += ledInset(1080, 40, 'R10 台北車站 ◀ 左側開門', '車門上方 LED 跑馬燈', 'r', '紅（擁擠）');
+    s += num(1066, 60, 4);
+    s += `<g><rect class="call" x="1180" y="790" width="380" height="64" rx="8"/><text x="1200" y="832" class="lbl">開門 5 秒 · 下車中 1.8 s</text></g>`;
+    s += crosshair(800, 450);
+    set('s-d4', s);
+  })();
+
+  // D5 slap window close-up
+  (() => {
+    const g = geo(1600);
+    let s = car(g, { light: 'o', window: 'city' });
+    s += people(g, crowd(g, 10, 3, [[0.1, 0.5]]));
+    // big near person, turned toward player
+    s += person(g, 0.0, 0.52, { face: 'front', gum: true, chew: true, q: true, k: 1.45 });
+    s += num(980, 150, 2);
+    // countdown ring
+    const cx = 800, cy = 450, r = 46, frac = 0.7, C = 2 * Math.PI * r;
+    s += `<circle cx="${cx}" cy="${cy}" r="${r}" stroke="rgba(255,255,255,.3)" stroke-width="8" fill="none"/>`;
+    s += `<circle cx="${cx}" cy="${cy}" r="${r}" stroke="var(--red)" stroke-width="8" fill="none" stroke-dasharray="${C * frac} ${C}" transform="rotate(-90 ${cx} ${cy})" stroke-linecap="round"/>`;
+    s += crosshair(cx, cy);
+    s += `<text x="${cx}" y="${cy + 92}" text-anchor="middle" class="hudtext" style="font-size:30px">1.4</text>`;
+    s += num(cx + 70, cy - 60, 1);
+    s += `<text x="${cx}" y="${cy + 130}" text-anchor="middle" class="hudtext" style="font-size:22px">左鍵 巴掌</text>`;
+    s += `<g><rect class="call" x="40" y="780" width="560" height="80" rx="8"/><text x="60" y="830" class="lbl">窗口結束沒有打 → 白拍 +1（觀察板）</text></g>`;
+    s += num(620, 800, 3);
+    set('s-d5', s);
+  })();
+
+  // D6 split feedback
+  (() => {
+    const g = geo(800);
+    let left = car(g, { light: 'o', window: 'city' });
+    left += person(g, 0.0, 0.5, { face: 'front', k: 1.4 });
+    // hand
+    left += `<g transform="translate(470 380) rotate(-18)"><rect x="-90" y="-70" width="180" height="170" rx="60" fill="#ffd9b8" stroke="var(--ink)" stroke-width="4"/>${[-70, -25, 20, 62].map(x => `<rect x="${x}" y="-170" width="38" height="120" rx="19" fill="#ffd9b8" stroke="var(--ink)" stroke-width="4"/>`).join('')}<rect x="-150" y="-20" width="80" height="40" rx="20" fill="#ffd9b8" stroke="var(--ink)" stroke-width="4"/></g>`;
+    left += `<polygon points="${burst(250, 190, 70, 140, 12)}" fill="#ffe14d" stroke="var(--ink)" stroke-width="4"/>`;
+    left += `<text x="250" y="215" text-anchor="middle" style="font-size:72px;font-weight:900" fill="var(--red)">啪！</text>`;
+    left += `<text x="400" y="560" style="font-size:36px" fill="#ffcc00">★ ✦ ★</text>`;
+    left += `<ellipse cx="420" cy="250" rx="34" ry="22" fill="var(--red)" opacity=".7"/>`;
+    left += `<text x="560" y="140" class="hudtext" style="font-size:48px">+100</text>`;
+    left += `<text x="560" y="190" class="hudtext" style="font-size:26px">眼明手快 +50</text>`;
+    left += num(40, 40, 1); left += num(740, 120, 2);
+    let right = car(g, { light: 'o', window: 'city' });
+    right += people(g, [{ t: 0.4, u: 0.15, o: { face: 'front' } }, { t: 0.45, u: 0.85, o: { face: 'front' } }, { t: 0.3, u: 0.7, o: { face: 'front' } }]);
+    right += person(g, 0.0, 0.5, { face: 'front', buds: true, phone: true, k: 1.4 });
+    right += `<g><rect class="call" x="430" y="70" width="330" height="90" rx="40"/><text x="595" y="128" text-anchor="middle" style="font-size:34px;font-weight:900" fill="var(--ink)">你神經病喔！</text></g>`;
+    right += `<text x="70" y="330" style="font-size:30px;font-weight:700" fill="var(--red)">（白眼）</text><text x="620" y="320" style="font-size:30px;font-weight:700" fill="var(--red)">（白眼）</text>`;
+    right += `<text x="80" y="140" style="font-size:56px;font-weight:900" fill="var(--ink)">嘖</text>`;
+    right += `<text x="560" y="220" class="hudtext" style="font-size:48px">−150</text>`;
+    right += `<g stroke="var(--ink)" stroke-width="4"><line x1="10" y1="420" x2="40" y2="420"/><line x1="760" y1="440" x2="790" y2="440"/><line x1="10" y1="460" x2="30" y2="460"/></g>`;
+    right += num(40, 200, 3); right += num(740, 600, 4);
+    right += `<text x="400" y="860" text-anchor="middle" class="hudtext" style="font-size:22px">（戴耳機看短劇的干擾者，被打錯了）</text>`;
+    set('s-d6', `<svg x="0" y="0" width="800" height="900" viewBox="0 0 800 900">${left}</svg><svg x="800" y="0" width="800" height="900" viewBox="0 0 800 900" overflow="hidden">${right}</svg><line x1="800" y1="0" x2="800" y2="900" stroke="var(--ink)" stroke-width="6"/><text x="30" y="880" class="hudtext" style="font-size:24px">打對</text><text x="830" y="880" class="hudtext" style="font-size:24px">打錯</text>`);
+  })();
+
+  // Mobile
+  function mobile(id, windowOpen) {
+    const g = geo(1950);
+    let s = car(g, { light: 'y', window: 'city' });
+    s += people(g, crowd(g, 12, windowOpen ? 5 : 11, [[0.05, 0.55]]));
+    if (windowOpen) s += person(g, 0.02, 0.55, { face: 'front', phone: true, q: true, k: 1.3 });
+    // joystick
+    s += `<circle cx="230" cy="690" r="120" class="btn"/><circle cx="260" cy="660" r="50" fill="rgba(255,255,255,.75)"/>`;
+    s += num(100, 560, 1);
+    // drag area hint
+    if (!windowOpen) {
+      s += `<rect x="985" y="40" width="920" height="560" rx="20" fill="none" stroke="#fff" stroke-dasharray="12 10" stroke-width="3" opacity=".7"/>`;
+      s += `<text x="1445" y="320" text-anchor="middle" class="hudtext" style="font-size:28px">拖曳轉視角</text>`;
+      s += num(1000, 60, 2);
+    }
+    // buttons
+    const B = (x, y, r, txt, state) => `<circle cx="${x}" cy="${y}" r="${r}" class="${state === 'on' ? 'btn-on' : state === 'off' ? 'btn-off' : 'btn'}"/><text x="${x}" y="${y + 9}" text-anchor="middle" class="${state === 'off' ? 'btn-t-off' : 'btn-t'}">${txt}</text>`;
+    s += B(1590, 770, 78, '拍肩', windowOpen ? 'off' : 'n');
+    s += B(1790, 750, 100, '巴掌', windowOpen ? 'on' : 'off');
+    if (windowOpen) {
+      const r = 116, C = 2 * Math.PI * r;
+      s += `<circle cx="1790" cy="750" r="${r}" stroke="#fff" stroke-width="10" fill="none" stroke-dasharray="${C * 0.55} ${C}" transform="rotate(-90 1790 750)" stroke-linecap="round"/>`;
+      s += num(1650, 610, 1);
+      s += num(1460, 670, 2);
+      const cx = 975, cy = 450, rr = 46, CC = 2 * Math.PI * rr;
+      s += `<circle cx="${cx}" cy="${cy}" r="${rr}" stroke="var(--red)" stroke-width="8" fill="none" stroke-dasharray="${CC * 0.55} ${CC}" transform="rotate(-90 ${cx} ${cy})"/>`;
+    } else {
+      s += num(1470, 660, 3);
+    }
+    s += `<rect x="40" y="40" width="80" height="80" rx="16" class="btn"/><rect x="64" y="60" width="10" height="40" fill="#fff"/><rect x="86" y="60" width="10" height="40" fill="#fff"/>`;
+    if (!windowOpen) s += num(150, 60, 4);
+    s += crosshair(975, 450);
+    set(id, s);
+  }
+  mobile('s-m1', false);
+  mobile('s-m2', true);
+})();
+</script>

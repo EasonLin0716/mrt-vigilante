@@ -1,0 +1,16 @@
+# dependencies
+node_modules/
+
+# local env / secrets
+.env
+.env.*
+
+# Vercel
+.vercel/
+
+# Playwright MCP screenshots & logs
+.playwright-mcp/
+
+# OS / editor
+.DS_Store
+*.log

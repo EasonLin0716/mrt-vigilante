@@ -1,0 +1,79 @@
+// 違規判定、計分與結算（SPEC §5、§6、§7）。全部是純函數。
+import { CONFIG, VTYPES } from './config.js';
+
+export const isOnBoard = (p, t) => t >= p.enterTime && t < p.exitTime;
+
+/**
+ * slap 當下是否處於違規成立狀態。
+ * ctx: { time, occupancy, phase, stationIndex, dwellT, doorSide }
+ */
+export function isViolating(p, ctx, cfg = CONFIG) {
+  if (p.kind !== 'violator' || p.corrected || !isOnBoard(p, ctx.time)) return false;
+  switch (p.vtype) {
+    case 'backpack':
+      return ctx.occupancy >= cfg.lightThresholds[1];
+    case 'drama':
+    case 'gum':
+      return ctx.time >= p.violationStart;
+    case 'door':
+      // 他那一側開門（開門後 0.3 s 起到關門）就成立，不論有沒有人上下車；上車站與下車站那次不算。
+      return ctx.phase === 'dwell' && ctx.doorSide === p.door[0]
+        && ctx.stationIndex > p.boardIndex && ctx.stationIndex < p.alightIndex
+        && ctx.dwellT >= cfg.dwellPhases.openEnd;
+    default:
+      return false;
+  }
+}
+
+/**
+ * 這一次違規成立的起算時刻（眼明手快加分用）。
+ * 背包：轉成橘燈那一刻，或上車時已是橘燈則為進入車廂那一刻。
+ * 短劇／口香糖：violationStart（開局違規者為 0）。擋門：該次開門後 0.3 s。
+ */
+export function violationSince(p, ctx, cfg = CONFIG) {
+  switch (p.vtype) {
+    case 'backpack': return Math.max(p.enterTime, ctx.orangeSince ?? -Infinity);
+    case 'drama':
+    case 'gum': return p.violationStart;
+    case 'door': return ctx.dwellStart + cfg.dwellPhases.openEnd;
+    default: return null;
+  }
+}
+
+export function judgeSlap(p, ctx, cfg = CONFIG) {
+  if (!isViolating(p, ctx, cfg)) return { correct: false, points: cfg.pointsWrong, bonus: 0 };
+  const since = violationSince(p, ctx, cfg);
+  const bonus = ctx.time - since <= cfg.bonusWindow + 1e-9 ? cfg.pointsBonus : 0;
+  return { correct: true, points: cfg.pointsCorrect + bonus, bonus };
+}
+
+export function titleFor(ratio, cfg = CONFIG) {
+  return cfg.titles.find((t) => ratio >= t.min - 1e-9).title;
+}
+
+/**
+ * 結算。分母只算到 time 為止「確實成立過」的違規者（p.intervals 為無人被抓時間線的成立區間，
+ * 被打對的人一定成立過）。
+ */
+export function computeResults({ passengers, time, score, wrongSlaps, whiteTaps, ending }, cfg = CONFIG) {
+  const byType = {};
+  for (const v of VTYPES) byType[v] = { caught: 0, missed: 0, denominator: 0 };
+  for (const p of passengers) {
+    if (p.kind !== 'violator') continue;
+    const established = p.corrected || (p.intervals || []).some(([s]) => s <= time);
+    if (!established) continue;
+    const r = byType[p.vtype];
+    r.denominator++;
+    if (p.corrected) r.caught++; else r.missed++;
+  }
+  const caught = VTYPES.reduce((s, v) => s + byType[v].caught, 0);
+  const denominator = VTYPES.reduce((s, v) => s + byType[v].denominator, 0);
+  const ratio = denominator ? caught / denominator : 0;
+  return {
+    ...byType,
+    caught, denominator, ratio,
+    wrongSlaps, whiteTaps, score,
+    ending,
+    title: ending === 'normal' ? titleFor(ratio, cfg) : null,
+  };
+}

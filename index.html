@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover,user-scalable=no">
+  <meta name="theme-color" content="#1a1214">
+  <link rel="icon" href="data:,">
+  <title>捷運糾察隊</title>
+  <link rel="stylesheet" href="./style.css?v=20261219g">
+</head>
+<body>
+  <canvas id="scene" aria-label="捷運車廂第一人稱畫面"></canvas>
+  <div id="hud" aria-live="polite"></div>
+  <div id="touch" hidden>
+    <button id="tPause" class="t-pause" type="button" aria-label="暫停">❚❚</button>
+    <div id="tStick" class="t-stick" aria-label="移動搖桿"><div class="t-knob"></div></div>
+    <div id="tLook" class="t-look" aria-hidden="true"></div>
+    <div class="t-buttons">
+      <button id="tTap" class="t-btn t-tap" type="button">拍肩</button>
+      <button id="tSlap" class="t-btn t-slap" type="button" disabled>巴掌</button>
+    </div>
+  </div>
+  <div id="portrait" class="portrait" hidden>請把手機轉成橫向</div>
+  <div id="loading" class="loading">車廂準備中…</div>
+  <script src="./vendor/babylon-8.0.0.js"></script>
+  <script src="./vendor/babylon.glTF2FileLoader-8.0.0.min.js?v=20261219g"></script>
+  <script data-entry="main">
+    // 快取：所有模組經 import map 帶同一個版號（改程式後只要改 V）。core 內部的相對 import 也會被對應到。
+    (() => {
+      const V = '20261219g', entry = document.currentScript.dataset.entry;
+      const files = ['main', 'core/config', 'core/crowd', 'core/game', 'core/generator', 'core/layout', 'core/motion', 'core/rng', 'core/rules', 'core/schedule', 'core/stations',
+        'view/audio', 'view/car', 'view/controls', 'view/hud', 'view/people', 'view/person-models', 'view/person-models-gltf', 'view/sandbox', 'view/screens'];
+      const imports = {}; for (const f of files) imports[`./src/${f}.js`] = `./src/${f}.js?v=${V}`;
+      const map = document.createElement('script'); map.type = 'importmap'; map.textContent = JSON.stringify({ imports }); document.head.append(map);
+      addEventListener('DOMContentLoaded', () => { const m = document.createElement('script'); m.type = 'module'; m.src = `./src/${entry}.js?v=${V}`; document.body.append(m); });
+    })();
+  </script>
+</body>
+</html>
