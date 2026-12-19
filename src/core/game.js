@@ -1,5 +1,5 @@
 // 遊戲狀態機：時間推進、拍肩、巴掌、結局（ARCHITECTURE「核心 API」）。
-import { CONFIG } from './config.js';
+import { CONFIG, VTYPES } from './config.js';
 import { STATIONS, LAST_STATION } from './stations.js';
 import { generatePlan, occupancyAt, orangeSince } from './generator.js';
 import { phaseAt, scheduleEvents, totalDuration, q } from './schedule.js';
@@ -14,7 +14,8 @@ export function createGame({ seed = 1, config } = {}) {
   for (const p of all) {
     Object.assign(p, {
       pos: { x: 0, z: 0 }, heading: 0, seated: false, walking: false,
-      look: { bag: null, phone: null, chewing: false, talking: false, gesturing: false, blockingDoor: false, steppedOut: false, dots: false },
+      look: { bag: null, phone: null, chewing: false, talking: false, gesturing: false, blockingDoor: false, steppedOut: false, dots: false,
+        elder: !!p.elder, nagging: false, nagged: false, say: null },
       turned: false, slapped: false, corrected: false, correctedAt: null,
     });
   }
@@ -22,6 +23,8 @@ export function createGame({ seed = 1, config } = {}) {
   const sched = scheduleEvents(cfg);
   for (const p of all) {
     if (p.kind === 'violator' && p.violationStart != null) sched.push({ type: 'violationStart', time: p.violationStart, id: p.id, vtype: p.vtype });
+    // 讓座俠逼讓座成功的那一刻（他在那之前被打對就不發出）
+    if (p.kind === 'violator' && p.vtype === 'yield') sched.push({ type: 'seatSwap', time: p.swapAt, id: p.id, victim: p.yieldVictim });
   }
   sched.sort((a, b) => a.time - b.time);
   let schedPtr = 0;
@@ -29,7 +32,7 @@ export function createGame({ seed = 1, config } = {}) {
   const total = totalDuration(cfg);
   const s = {
     time: 0, score: 0, wrongSlaps: 0, whiteTaps: 0, ending: null,
-    caught: { backpack: 0, drama: 0, door: 0, gum: 0 },
+    caught: Object.fromEntries(VTYPES.map((v) => [v, 0])),
     tap: null, // { id, at, turnAt, windowEnd, phase }
   };
   let events = [];
@@ -50,13 +53,23 @@ export function createGame({ seed = 1, config } = {}) {
   }
 
   const stepOutActive = (p, so) => p.kind === 'decoy' || (p.corrected && so.start > p.correctedAt);
+  // 讓座換位只在讓座俠沒被打對時發生（打對一定在讓座之前，因為讓座之後他已經不算違規）
+  const swapActive = (p) => !all[p.swap.hero].corrected;
+  const lines = cfg.sayLines;
+  /** 讓座俠碎念：違規期間泡泡一直在，每 sayEvery 秒換一句；回傳 { set, line, text, t0 } 或 null */
+  function yieldSay(p, t) {
+    if (p.corrected || t < p.violationStart || t >= p.swapAt) return null;
+    const k = Math.floor((t - p.violationStart) / cfg.sayEvery), t0 = q(p.violationStart + k * cfg.sayEvery);
+    const line = (p.lineBase + k) % lines.yield.length;
+    return { set: 'yield', line, text: lines.yield[line], t0 };
+  }
 
   function refresh() {
     const t = s.time;
     const ctx = ctxAt(t);
     active = all.filter((p) => t >= p.listFrom && t < p.listUntil);
     for (const p of active) {
-      const pose = passengerPose(p, t, stepOutActive, cfg);
+      const pose = passengerPose(p, t, stepOutActive, cfg, swapActive);
       p.pos.x = pose.x; p.pos.z = pose.z; p.heading = pose.heading; p.seated = pose.seated; p.walking = pose.walking;
       const L = p.look;
       const started = (x) => x != null && t >= x;
@@ -69,6 +82,21 @@ export function createGame({ seed = 1, config } = {}) {
       if (p.kind === 'violator' && p.vtype === 'gum') L.chewing = started(p.violationStart) && !p.corrected;
       if (p.kind === 'decoy' && p.vtype === 'gum' && started(p.behaviorStart)) { L.talking = true; L.gesturing = true; L.phone = null; }
       if (p.kind === 'violator' && p.vtype === 'door') L.blockingDoor = L.dots = isViolating(p, ctx, cfg);
+      // 對話泡泡：讓座俠碎念；擋門時卡住的下車乘客抱怨（擋門違規者已被打對就不說）
+      L.say = null; L.nagging = false; L.nagged = false;
+      if (p.kind === 'violator' && p.vtype === 'yield') {
+        L.phone = null;
+        L.nagging = isViolating(p, ctx, cfg);
+        L.say = yieldSay(p, t);
+      }
+      if (p.yieldBy != null) {
+        const h = all[p.yieldBy];
+        L.nagged = !h.corrected && t >= h.violationStart && t < h.swapAt;
+        if (L.nagged) L.phone = 'quiet'; // 低頭滑手機裝沒聽到
+      }
+      const ds = p.doorSay;
+      if (ds && t >= ds.t0 && t < ds.t1 && !all[ds.blocker].corrected) L.say = { set: 'door', line: ds.line, text: lines.door[ds.line], t0: ds.t0 };
+      L.talking = L.talking || !!L.say;
       p.turned = !!s.tap && s.tap.id === p.id && s.tap.phase === 'window';
     }
   }
@@ -106,6 +134,7 @@ export function createGame({ seed = 1, config } = {}) {
       s.time = n;
       if (nSched <= nTap) {
         const e = sched[schedPtr++];
+        if (e.type === 'seatSwap' && all[e.id].corrected) continue;
         emit({ ...e });
         if (e.type === 'arrive' && e.station === LAST_STATION) end('normal', total);
       } else processTap(n);

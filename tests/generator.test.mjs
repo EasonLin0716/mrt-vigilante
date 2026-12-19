@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CONFIG, VTYPES } from '../src/core/config.js';
+import { CONFIG, VTYPES, BASE_VTYPES } from '../src/core/config.js';
 import { generatePlan, validatePlan, violationIntervals, maxConcurrent, occupancyAt } from '../src/core/generator.js';
 import { arrivalTime, departTime, doorSideOf } from '../src/core/schedule.js';
 import { SPOTS } from '../src/core/layout.js';
@@ -9,15 +9,18 @@ const SEEDS = 1000;
 const plans = [];
 for (let s = 0; s < SEEDS; s++) plans.push(generatePlan(s));
 
-test('生成器配額：1,000 種子都是 12–16 位違規者、每種 3–4 位、干擾者每種 2–3 位、同時成立 ≤ 3', () => {
+test('生成器配額：1,000 種子前四種 12–16 位、每種 3–4 位，讓座俠 2–3 位，干擾者每種 2–3 位、五種合計同時成立 ≤ 3', () => {
   for (const plan of plans) {
     const v = validatePlan(plan);
     assert.ok(v.ok, `seed ${plan.seed}: ${v.errors.join('; ')}`);
     const vio = plan.passengers.filter((p) => p.kind === 'violator');
-    assert.ok(vio.length >= 12 && vio.length <= 16);
+    const base = vio.filter((p) => BASE_VTYPES.includes(p.vtype)).length;
+    assert.ok(base >= 12 && base <= 16);
+    assert.ok(vio.length >= 14 && vio.length <= 19);
     for (const t of VTYPES) {
       const n = vio.filter((p) => p.vtype === t).length;
-      assert.ok(n >= 3 && n <= 4, `seed ${plan.seed} ${t}=${n}`);
+      const [lo, hi] = t === 'yield' ? CONFIG.yieldPerType : CONFIG.violatorsPerType;
+      assert.ok(n >= lo && n <= hi, `seed ${plan.seed} ${t}=${n}`);
       const d = plan.passengers.filter((p) => p.kind === 'decoy' && p.vtype === t).length;
       assert.ok(d >= 2 && d <= 3);
     }
@@ -66,7 +69,8 @@ test('違規確實成立：每種成立過的人 3–4 位；背包遇過橘燈�
         assert.ok(p.violationStart < p.exitTime, '開始點早於下車');
       }
     }
-    for (const t of VTYPES) assert.ok(established[t] >= 3 && established[t] <= 4);
+    for (const t of BASE_VTYPES) assert.ok(established[t] >= 3 && established[t] <= 4);
+    assert.ok(established.yield >= 2 && established.yield <= 3);
     for (const p of plan.passengers) if (p.boardIndex === 24) assert.equal(p.alightIndex, 25, 'R27 上車只坐 1 站');
   }
 });

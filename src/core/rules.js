@@ -20,6 +20,9 @@ export function isViolating(p, ctx, cfg = CONFIG) {
       return ctx.phase === 'dwell' && ctx.doorSide === p.door[0]
         && ctx.stationIndex > p.boardIndex && ctx.stationIndex < p.alightIndex
         && ctx.dwellT >= cfg.dwellPhases.openEnd;
+    case 'yield':
+      // 從開始碎念到坐著的人被逼讓座（swapAt）為止；讓座之後他坐下了，違規結束
+      return ctx.time >= p.violationStart && ctx.time < p.swapAt;
     default:
       return false;
   }
@@ -28,13 +31,14 @@ export function isViolating(p, ctx, cfg = CONFIG) {
 /**
  * 這一次違規成立的起算時刻（眼明手快加分用）。
  * 背包：轉成橘燈那一刻，或上車時已是橘燈則為進入車廂那一刻。
- * 短劇／口香糖：violationStart（開局違規者為 0）。擋門：該次開門後 0.3 s。
+ * 短劇／口香糖／讓座俠：violationStart（開局違規者為 0；讓座俠是開始碎念那一刻）。擋門：該次開門後 0.3 s。
  */
 export function violationSince(p, ctx, cfg = CONFIG) {
   switch (p.vtype) {
     case 'backpack': return Math.max(p.enterTime, ctx.orangeSince ?? -Infinity);
     case 'drama':
-    case 'gum': return p.violationStart;
+    case 'gum':
+    case 'yield': return p.violationStart;
     case 'door': return ctx.dwellStart + cfg.dwellPhases.openEnd;
     default: return null;
   }

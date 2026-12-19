@@ -28,7 +28,13 @@ const OUTFITS = [
   { body: 'w_formal', skin: '#ecc8a6', hair: '#141212', top: '#2f6f6a', detail: '#e0c070', shoes: '#3c3734' },
   { body: 'm_suit', skin: '#e0b896', hair: '#8f8b85', top: '#585d63', bottom: '#45494f', shirt: '#dfe6ee', detail: '#2e3a4f', shoes: '#2a2420' },
   { body: 'w_casual', skin: '#cf9d7a', hair: '#3a2c26', top: '#a33a46', bottom: '#b7a88f', shoes: '#cfc8b8' },
+  // 長輩（讓座俠與長輩干擾者，look.elder）：白髮或灰髮、毛衣背心、卡其褲。放在最後，一般乘客的 hash % BASE_OUTFITS 不會抽到
+  { body: 'm_casual2', skin: '#d0a07e', hair: '#ecebe6', top: '#7d6a55', bottom: '#b9ad94', shoes: '#3a322c', sole: '#2a2420' },
+  { body: 'm_suit', skin: '#d6a985', hair: '#d9d8d3', top: '#5d5a52', bottom: '#6b6558', shirt: '#e9e3d4', detail: '#5d5a52', shoes: '#2a2420' },
+  { body: 'm_casual', skin: '#c99a78', hair: '#b9b8b3', top: '#4e5d4a', bottom: '#8a8170', shoes: '#2d2a2a', sole: '#2a2420' },
+  { body: 'w_casual', skin: '#dcb391', hair: '#d6d4d0', top: '#7b5a78', bottom: '#4b4a52', shoes: '#3c3734' },
 ];
+const BASE_OUTFITS = 12, ELDER_MEN = [12, 13, 14], ELDER_ALL = [12, 13, 14, 15];
 // parents first; C = which legacy part's cumulative rotation the bone follows
 const JOINTS = ['Root', 'Hips', 'Abdomen', 'Torso', 'Chest', 'Neck', 'Head',
   'Shoulder.L', 'UpperArm.L', 'LowerArm.L', 'Hand.L', 'Shoulder.R', 'UpperArm.R', 'LowerArm.R', 'Hand.R',
@@ -395,6 +401,9 @@ export function createPeople(B, scene) {
     talk: { wrist: [.05, -.28, .22], palm: [-.5, .8, .1], fingers: [.15, .1, 1], pole: [.55, -1, -.35] },
     strap: { wrist: [.13, .05, .17], palm: [-.15, -1, -.1], fingers: [0, -.1, -1], pole: [.5, -1, .3] }, // hand over the shoulder on the backpack strap
     gumPack: { wrist: [-.03, -.22, .26], palm: [-.3, 1, 0], fingers: [-.5, 0, 1], pole: [.5, -1, -.3] }, // a gum pack held up in front
+    // 讓座俠：右手伸向前下方、指著坐在優先席的人（pose() 讓它一下一下地戳）；左手握拳叉在腰後
+    point: { wrist: [.06, -.1, .46], palm: [-.2, -1, .1], fingers: [-.15, -.35, 1], pole: [.6, -1, -.2] },
+    backFist: { wrist: [.16, -.42, -.12], palm: [-1, 0, .2], fingers: [0, -1, 0], pole: [.4, -.4, -1] },
   };
   // the object in the hand: centre = along·a + out·n + thumb·t (model units, wrist origin); its top turns PHI from the fingers towards the thumb
   // face: elevation of the screen normal (rad); 50° up = the phone tilted ~40° from vertical towards the eyes
@@ -511,7 +520,8 @@ export function createPeople(B, scene) {
     } else {
       hipLift = -w * .012 * Math.abs(Math.cos(r.phase));
       for (const s of ['L', 'R']) { const k = s === 'L' ? -1 : 1, sg = k < 0 ? sw : -sw;
-        set(P.leg[s], -w * .42 * sg, 0, k * .03); set(P.shin[s], w * .55 * Math.max(0, -sg) + .02, 0, 0); }
+        const stride = look.elder ? .24 : .42; // 長輩步幅小
+        set(P.leg[s], -w * stride * sg, 0, k * .03); set(P.shin[s], w * stride * 1.3 * Math.max(0, -sg) + .02, 0, 0); }
     }
     for (const s of ['L', 'R']) {
       const k = s === 'L' ? -1 : 1;
@@ -520,6 +530,20 @@ export function createPeople(B, scene) {
       else { const sg = k < 0 ? -sw : sw; set(P.arm[s], w * .35 * sg, 0, k * .09); set(P.fore[s], -.15 - w * .2, 0, 0); }
     }
     let headPitch = 0, headYaw = 0, headRoll = 0, jaw = 0;
+
+    // 長輩：駝背、膝蓋微彎，抬頭看前面；碎念時再往前彎、低頭瞪著坐著的人，右手指著他戳、左手叉在腰後
+    if (look.elder && !seated) {
+      P.torso.x += .16; headPitch -= .12;
+      for (const s of ['L', 'R']) { P.leg[s].x -= .07; P.shin[s].x += .12; }
+      if (look.nagging) {
+        const jab = Math.max(0, Math.sin(t * 6.5 + r.seed)), g = HOLD.point;
+        g.wrist[1] = -.1 - .05 * jab; g.wrist[2] = .46 + .05 * jab; g.wrist[0] = .06 + .02 * Math.sin(t * 1.3);
+        P.ik.R = g; P.ik.L = HOLD.backFist;
+        P.torso.x += .12; headPitch += .3; headYaw += .14 * Math.sin(t * 4.1 + r.seed);
+      }
+    }
+    // 被讓座俠碎念的人：低頭滑手機、把頭轉開裝沒聽到
+    if (look.nagged) { headYaw += .3 * Math.sign(Math.sin(r.seed) || 1); headPitch += .1; }
 
     // door blocker: arms crossed, feet apart
     if (look.blockingDoor && !seated) {
@@ -627,7 +651,7 @@ export function createPeople(B, scene) {
     r.last.x = p.pos.x; r.last.z = p.pos.z;
     const moving = !seated && moved > .0005 && moved < .5;
     r.walk = mix(r.walk, moving ? 1 : 0, ease(dt, 8));
-    r.phase = (r.phase + moved * Math.PI * 2 / 1.3) % (Math.PI * 2);
+    r.phase = (r.phase + moved * Math.PI * 2 / (p.look?.elder ? .8 : 1.3)) % (Math.PI * 2); // 長輩小碎步：步幅短、步頻高
     r.root.position.set(p.pos.x, 0, p.pos.z);
     const heading = p.heading ?? 0;
     r.yaw = dt > 0 && Math.abs(wrap(heading - r.yaw)) < 2.5 ? r.yaw + wrap(heading - r.yaw) * ease(dt, 10) : heading;
@@ -638,7 +662,8 @@ export function createPeople(B, scene) {
   }
 
   function acquire(p) {
-    const index = (p.outfit ?? hash(p.id)) % OUTFITS.length, body = bodies[OUTFITS[index].body];
+    const elder = p.look?.elder, men = p.kind === 'violator'; // 讓座俠是阿伯（台詞是阿伯口吻）；長輩干擾者男女都有
+    const index = elder ? (men ? ELDER_MEN : ELDER_ALL)[hash(p.id) % (men ? ELDER_MEN : ELDER_ALL).length] : (p.outfit ?? hash(p.id)) % BASE_OUTFITS, body = bodies[OUTFITS[index].body];
     const r = body.free.pop() || makeRig(body);
     if (r.outfit !== index) { geometryFor(body, index).applyToMesh(r.mesh); r.mesh.setBoundingInfo(r.box); r.outfit = index; }
     return r;
@@ -683,7 +708,7 @@ export function createPeople(B, scene) {
         const behind = d > 1.5 && (dx * cam.dir.x + dz * cam.dir.z) < -.2 * d;
         const busy = p.turned || p.slapped && r.hitT >= 0 || r.fixT >= 0 || r.glareT > 0;
         const lk = p.look || {}, key = (seated ? 1 : 0) | (lk.blockingDoor ? 2 : 0) | (lk.unwrapping ? 4 : 0) | (lk.gesturing ? 8 : 0)
-          | (PHONE_KEY[lk.phone] || 0) << 4 | (BAG_KEY[lk.bag] || 0) << 7;
+          | (PHONE_KEY[lk.phone] || 0) << 4 | (BAG_KEY[lk.bag] || 0) << 7 | (lk.nagging ? 512 : 0) | (lk.nagged ? 1024 : 0) | (lk.say ? 2048 : 0);
         if (key !== r.key) { r.key = key; r.fresh = true; } // a new stance never waits for a throttled frame
         if (r.fresh || busy || dt === 0 || !((d > 7 || behind) && (frame + r.slot) % 3)) { pose(r, p, r.acc, player); r.acc = 0; r.fresh = false; }
       }

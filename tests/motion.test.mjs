@@ -12,11 +12,11 @@ const INNER = HALF_WIDTH - Math.max(BENCH_DEPTH, POLE_IN) - 0.04;
 const boxes = [];
 for (const s of [-1, 1]) for (const [z0, z1] of BENCH_RUNS) boxes.push({ s, z0: z0 - 0.03, z1: z1 + 0.03 });
 const inBox = (x, z, b) => Math.sign(x) === b.s && Math.abs(x) >= INNER && Math.abs(x) <= HALF_WIDTH && z > b.z0 && z < b.z1;
-/** 自己座位正前方的入座小走道（同側、同 z）不算穿椅 */
-const ownSeatStrip = (p, x, z) => {
-  const sp = SPOTS[p.spot];
-  return sp.type === 'seat' && Math.sign(x) === Math.sign(sp.x) && Math.abs(z - sp.z) < 1e-6;
-};
+/** 自己座位正前方的入座小走道（同側、同 z）不算穿椅；讓座換位的兩人，換位後的座位（讓座俠坐進去）也算自己的 */
+const ownSeatStrip = (p, x, z) => [p.spot, p.swap?.to].some((id) => {
+  const sp = SPOTS[id];
+  return sp?.type === 'seat' && Math.sign(x) === Math.sign(sp.x) && Math.abs(z - sp.z) < 1e-6;
+});
 
 const SEEDS = Array.from({ length: 20 }, (_, i) => i + 1);
 const DT = 1 / 20;
@@ -68,15 +68,16 @@ function segHitsBox(a, b, bx) {
 }
 
 test('每位乘客的上下車折線逐段解析檢查：不切過長椅禁區（自己座位正前方的入座小走道除外）', async () => {
-  const { boardPath, alightPath } = await import('../src/core/motion.js');
+  const { boardPath, alightPath, swapPath, asidePath } = await import('../src/core/motion.js');
   const bad = [];
-  let n = 0;
+  let n = 0, swaps = 0;
   for (let seed = 1; seed <= 100; seed++) {
     const g = createGame({ seed });
     for (const p of g.plan.passengers) {
       const paths = [];
       if (p.enterDoor) paths.push(boardPath(p));
       if (p.exitDoor) paths.push(alightPath(p));
+      if (p.swap) { paths.push(swapPath(p)); swaps++; if (p.swap.aside) paths.push(asidePath(p)); }
       for (const pts of paths) for (let i = 0; i + 1 < pts.length; i++) {
         const a = pts[i], b = pts[i + 1];
         n++;
@@ -86,6 +87,7 @@ test('每位乘客的上下車折線逐段解析檢查：不切過長椅禁區�
     }
   }
   assert.ok(n > 1000);
+  assert.ok(swaps >= 400, `讓座換位路線 ${swaps} 條`);
   assert.deepEqual(bad.slice(0, 5), []);
 });
 
@@ -113,4 +115,48 @@ test('繞路後的時間：上車者在關門後 3.5 s 內就位、下車者最�
   if (process.env.MOTION_TIMING) console.log({ lateIn, earlyOut });
   assert.ok(lateIn <= CONFIG.dwellDuration + 3.5, `最晚就位 = 進站後 ${lateIn.toFixed(2)} s`);
   assert.ok(earlyOut >= -3.5, `最早起身 = 進站前 ${(-earlyOut).toFixed(2)} s`);
+});
+
+test('站定的乘客不會疊在一起：20 個種子每 0.5 s 取樣，車內沒在走的人兩兩相距 ≥ 0.3 m（讓座換位前後，以及讓座俠被打對、一直站到下車）', () => {
+  const bad = [];
+  for (const seed of SEEDS) for (const slapHeroes of [false, true]) {
+    const g = createGame({ seed });
+    const heroes = slapHeroes ? g.plan.passengers.filter((p) => p.kind === 'violator' && p.vtype === 'yield').sort((a, b) => a.violationStart - b.violationStart) : [];
+    while (!g.state.ending) {
+      const h = heroes[0];
+      if (h && g.state.time >= h.violationStart + 1 && g.state.tapPhase === 'none') {
+        if (g.tap(h.id, 1).ok) { g.step(0.6); assert.equal(g.slap().correct, true); heroes.shift(); }
+      }
+      g.step(0.5);
+      const still = g.passengers.filter((p) => !p.walking && Math.abs(p.pos.x) < HALF_WIDTH);
+      for (let i = 0; i < still.length; i++) for (let j = i + 1; j < still.length; j++) {
+        const a = still[i].pos, b = still[j].pos;
+        if (Math.hypot(a.x - b.x, a.z - b.z) < 0.3) bad.push(`seed ${seed} t=${g.state.time.toFixed(1)} #${still[i].id} #${still[j].id}`);
+      }
+    }
+  }
+  assert.deepEqual(bad.slice(0, 5), []);
+});
+
+test('讓座換位：被逼讓座的人與讓座俠在整段換位期間（含讓座俠讓開、走進座位）始終相距 ≥ 0.3 m，200 個種子', async () => {
+  const { passengerPose } = await import('../src/core/motion.js');
+  const none = () => false;
+  const bad = [];
+  let pairs = 0;
+  for (let seed = 1; seed <= 200; seed++) {
+    const g = createGame({ seed });
+    for (const h of g.plan.passengers.filter((p) => p.kind === 'violator' && p.vtype === 'yield')) {
+      const v = g.plan.passengers[h.yieldVictim];
+      pairs++;
+      let min = Infinity, at = 0;
+      for (let t = h.swapAt - 1; t <= h.swap.at + 6; t += 0.02) {
+        const a = passengerPose(h, t, none), b = passengerPose(v, t, none);
+        const d = Math.hypot(a.x - b.x, a.z - b.z);
+        if (d < min) { min = d; at = t; }
+      }
+      if (min < 0.3) bad.push(`seed ${seed} 讓座俠 #${h.id} 與 #${v.id} 在 t=${at.toFixed(2)} 只距 ${min.toFixed(2)} m`);
+    }
+  }
+  assert.ok(pairs > 400);
+  assert.deepEqual(bad.slice(0, 5), [], `${bad.length}/${pairs} 對穿過彼此\n` + bad.slice(0, 5).join('\n'));
 });

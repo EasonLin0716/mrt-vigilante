@@ -20,6 +20,7 @@ const POLE_IN = BENCH_POLE_IN;  // stanchions stand just in front of the bench e
 const RAIL_X = .86, RAIL_Y = 1.96, STRAP_PITCH = .32;
 const POSTERS = [ // side, z of poster centre, kind
   ['L', -5, 'backpack'], ['R', -5, 'drama'], ['L', 5, 'door'], ['R', 5, 'gum'],
+  ['R', -9.45, 'yield'], // 後端優先席上方、玩家起點右手邊
 ];
 
 const hex = (B, h) => B.Color3.FromHexString(h);
@@ -555,6 +556,7 @@ const POSTER_TEXT = {
   drama: { title: ['看短劇', '請戴耳機'], bad: '手機外放', good: '戴耳機看', foot: '霸總台詞請留給自己聽' },
   door: { title: ['先下後上', '門口請讓出'], bad: '開門時擋在門口', good: '先退到門外讓人下車', foot: '退出去再上來，車不會跑' },
   gum: { title: ['車廂內', '請勿嚼口香糖'], bad: '嚼口香糖、吹泡泡', good: '講電話、聊天可以', foot: '嘴巴在動不一定是口香糖' },
+  yield: { title: ['優先席', '不是審判席'], bad: '站著一直逼人讓座', good: '需要座位，好好問', foot: '讓座是好意，不是義務' },
 };
 
 function drawPoster(B, scene, kind) {
@@ -596,6 +598,26 @@ function drawPictogram(c, kind, good, cx, cy) {
     c.fillStyle = '#c9cdd2'; c.fillRect(cx - 70, cy - 110, 18, 190); c.fillRect(cx + 52, cy - 110, 18, 190);
     if (good) { person(cx + 95, cy, -1); arrow(c, cx - 30, cy - 10, cx + 40, cy - 10, '#2a9a3c'); }
     else { person(cx, cy, 1); arrow(c, cx - 110, cy - 10, cx - 30, cy - 10, '#d7192f'); }
+  } else if (kind === 'yield') {
+    // a navy priority seat with someone on it; ✕ an elder leaning over, finger out, red shout marks; ○ asking politely with a small bubble
+    const seatX = cx + 30;
+    c.fillStyle = '#1f3f8f'; c.fillRect(seatX - 10, cy - 4, 74, 16); c.fillRect(seatX + 50, cy - 70, 14, 80);
+    c.fillStyle = ink; c.beginPath(); c.arc(seatX + 30, cy - 66, 18, 0, Math.PI * 2); c.fill();
+    c.fillRect(seatX + 16, cy - 48, 28, 46); c.fillRect(seatX - 4, cy - 6, 40, 12); c.fillRect(seatX - 8, cy, 12, 62);
+    const ox = cx - 70, lean = good ? 0 : .32;
+    c.save(); c.translate(ox, cy + 22); c.rotate(lean);
+    c.fillStyle = good ? ink : '#777'; c.beginPath(); c.arc(0, -92, 19, 0, Math.PI * 2); c.fill(); // grey head = elder
+    c.fillStyle = ink; c.fillRect(-14, -70, 28, 70);
+    if (good) c.fillRect(8, -66, 10, 48); else { c.save(); c.translate(10, -62); c.rotate(-1.15); c.fillRect(0, -5, 62, 10); c.restore(); }
+    c.restore();
+    c.fillStyle = ink; c.fillRect(ox - 13, cy + 20, 11, 52); c.fillRect(ox + 2, cy + 20, 11, 52);
+    if (good) {
+      c.fillStyle = '#fff'; c.strokeStyle = '#2a9a3c'; c.lineWidth = 4; roundRect(c, ox - 8, cy - 150, 96, 44, 14); c.fill(); c.stroke();
+      c.fillStyle = '#2a9a3c'; c.font = 'bold 24px "PingFang TC","Noto Sans TC",sans-serif'; c.fillText('請問…', ox + 40, cy - 128);
+    } else {
+      c.strokeStyle = '#d7192f'; c.lineWidth = 6;
+      for (const [x, y, a] of [[ox + 6, cy - 132, -.6], [ox + 36, cy - 140, 0], [ox + 66, cy - 128, .6]]) { c.save(); c.translate(x, y); c.rotate(a); c.beginPath(); c.moveTo(0, 0); c.lineTo(0, -22); c.stroke(); c.restore(); }
+    }
   } else {
     // face close-up: chewing with bubble vs talking on phone
     c.fillStyle = '#f1cfae'; c.beginPath(); c.arc(cx, cy - 20, 62, 0, Math.PI * 2); c.fill();
@@ -625,11 +647,11 @@ function drawBoard(tex, caught, wrong, white) {
   c.strokeStyle = '#c8c8c4'; c.lineWidth = 3; c.beginPath(); c.moveTo(600, 16); c.lineTo(600, h - 16); c.stroke();
   c.fillStyle = '#1d3f8f'; c.font = 'bold 26px "PingFang TC","Noto Sans TC",sans-serif'; c.textBaseline = 'middle';
   c.fillText('抓到了', 20, 24); c.fillStyle = '#b3141f'; c.fillText('你的失誤', 620, 24);
-  const rows = [['背包不手提', 'backpack'], ['外放短劇', 'drama'], ['死守門口', 'door'], ['嚼口香糖', 'gum']];
+  const rows = [['背包不手提', 'backpack'], ['外放短劇', 'drama'], ['死守門口', 'door'], ['嚼口香糖', 'gum'], ['讓座俠', 'yield']];
   c.lineCap = 'round';
-  rows.forEach(([label, key], i) => {
-    const y = 64 + i * 50; c.fillStyle = '#222'; c.font = '24px "PingFang TC","Noto Sans TC",sans-serif'; c.fillText(label, 20, y);
-    c.strokeStyle = '#1d3f8f'; c.lineWidth = 5; zheng(c, 170, y - 16, caught[key] || 0, 30);
+  rows.forEach(([label, key], i) => { // five rows, 41 px apart, between the header (y 24) and the bottom edge
+    const y = 60 + i * 41; c.fillStyle = '#222'; c.font = '23px "PingFang TC","Noto Sans TC",sans-serif'; c.fillText(label, 20, y);
+    c.strokeStyle = '#1d3f8f'; c.lineWidth = 5; zheng(c, 170, y - 13, caught[key] || 0, 26);
   });
   [['打錯人', wrong, 3, 84], ['亂拍肩', white, 6, 164]].forEach(([label, n, max, y]) => {
     c.fillStyle = '#222'; c.font = '24px "PingFang TC","Noto Sans TC",sans-serif'; c.fillText(label, 620, y); c.fillStyle = '#888'; c.fillText('/' + max, 960, y);

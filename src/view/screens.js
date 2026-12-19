@@ -1,9 +1,11 @@
 // 全畫面 DOM 疊層：D1 標題、暫停、D7 結算、D8 上脆結局（A／B），以及場景上方的標籤層（打錯時的罵人對話框、debug 違規者標記）與巴掌特效。
 // export createScreens({ stations }) → { showTitle(onStart, ready?), showPause(onResume), showResults(res, info, onAgain), showEnding(kind, res, info, onAgain),
-//   showPause(onResume, touch), hide(), visible, slapFx(good), label(key, text, cls) → el, sweepLabels() }
+//   showPause(onResume, touch), hide(), visible, slapFx(good), label(key, text, cls) → el, bubble(key, html, cls) → el（乘客對話泡泡）, sweepLabels() }
 // info：{ bonus, station }（station 為停下來的站表物件）。
 
-const VLABEL = { backpack: '背包不手提', drama: '外放 AI 短劇', door: '死守門口', gum: '嚼口香糖' };
+import { VTYPES } from '../core/config.js';
+
+const VLABEL = { backpack: '背包不手提', drama: '外放 AI 短劇', door: '死守門口', gum: '嚼口香糖', yield: '讓座俠' };
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 export function createScreens({ stations }) {
@@ -51,7 +53,7 @@ export function createScreens({ stations }) {
       el.addEventListener('click', onResume, { once: true });
     },
     showResults(res, info, onAgain) {
-      const rows = ['backpack', 'drama', 'door', 'gum'].map(k => `<tr><td>${VLABEL[k]}</td><td class="n">${res[k].caught}</td><td class="n">${res[k].missed}</td></tr>`).join('');
+      const rows = VTYPES.map(k => `<tr><td>${VLABEL[k]}</td><td class="n">${res[k].caught}</td><td class="n">${res[k].missed}</td></tr>`).join('');
       const pct = Math.round(res.ratio * 100);
       const next = [[.4, '熱心乘客'], [.7, '捷運糾察隊長'], [.9, '紅線判官']].find(([m]) => res.ratio < m - 1e-9);
       let tip = '';
@@ -120,6 +122,19 @@ export function createScreens({ stations }) {
       let el = labelEls.get(key);
       if (!el) { el = document.createElement('div'); labels.append(el); labelEls.set(key, el); }
       el.className = 'lbl ' + cls; if (el.textContent !== text) el.textContent = text;
+      el.dataset.seen = '1';
+      return el;
+    },
+    /** Like label(), but html is trusted markup (speech bubbles: pre-split lines with <br>); only rewritten when it changes. */
+    bubble(key, html, cls) {
+      let el = labelEls.get(key);
+      if (!el) { el = document.createElement('div'); labels.append(el); labelEls.set(key, el); }
+      const led = el.classList.contains('led'); // main.js 管的「改用引線」狀態，換 className 時保留
+      el.className = 'lbl ' + cls + (led ? ' led' : '');
+      if (el.dataset.html !== html) { // 換句：換字並輕輕彈一下（交替動畫名稱就能重播，不必強制排版）
+        el.innerHTML = html; el.dataset.html = html;
+        el.style.animationName = el.style.animationName === 'say-pop-a' ? 'say-pop-b' : 'say-pop-a';
+      }
       el.dataset.seen = '1';
       return el;
     },

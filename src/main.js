@@ -19,6 +19,29 @@ const baseSeed = q.has('seed') ? Number(q.get('seed')) | 0 : (Math.random() * 1e
 const START = { x: 0, z: -9.6, yaw: 0, pitch: 0 };
 const CRUISE = 16, SEG = 19.2, ANNOUNCE_AT = SEG - 15;
 const SHOUTS = ['你神經病喔！', '你有病喔？', '打屁喔！', '我要報警了！', '你誰啊？！', '莫名其妙欸！'];
+// 乘客對話泡泡（look.say，核心決定誰說哪句）：最多同時 SAY_MAX 個、只畫 SAY_RANGE 公尺內離玩家最近的
+const SAY_MAX = 4, SAY_RANGE = 9;
+const sayCache = new Map(); // 台詞 → 斷成兩行的 HTML，每句只算一次
+const saySizes = new Map(); // 斷好行的台詞 → 量到的泡泡尺寸（未縮放）；字級隨螢幕高度的 media query 變，所以 resize 時清掉
+addEventListener('resize', () => saySizes.clear());
+function saySize(html, el) {
+  let s = saySizes.get(html);
+  if (!s) { s = { w: el.offsetWidth, h: el.offsetHeight }; if (s.w) saySizes.set(html, s); }
+  return s;
+}
+function sayMarkup(text) {
+  let html = sayCache.get(text);
+  if (html) return html;
+  const esc = t => t.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  let cut = -1;
+  if (text.length > 9) { // 超過 9 字斷成兩行：挑最靠近中間的標點後面斷，沒有就從中間斷
+    for (let i = 1; i < text.length - 1; i++) if ('，！？'.includes(text[i]) && (cut < 0 || Math.abs(i + 1 - text.length / 2) < Math.abs(cut - text.length / 2))) cut = i + 1;
+    if (cut < 0) cut = Math.ceil(text.length / 2);
+  }
+  html = cut < 0 ? esc(text) : `${esc(text.slice(0, cut))}<br>${esc(text.slice(cut))}`;
+  sayCache.set(text, html);
+  return html;
+}
 
 const canvas = document.getElementById('scene');
 const engine = new B.Engine(canvas, true, { stencil: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' }, false);
@@ -58,6 +81,7 @@ function setMode(m) {
   controls.setPaused(m !== 'play');
   audio.setPaused(m === 'paused');
   if (controls.isTouch) touchRoot.hidden = m !== 'play';
+  document.getElementById('labels').hidden = m !== 'play'; // 暫停、標題、結算與結局時不要讓泡泡浮在疊層上
 }
 
 function start() {
@@ -170,6 +194,44 @@ function handleEvents(st) {
 
 function syncLabels(st, list) {
   const now = performance.now();
+  // 對話泡泡：先投影、只留在畫面內的說話者，再取最近的 SAY_MAX 個（畫面外或身後的人不佔名額）
+  const pl = controls.getPlayer(), says = [], vw = canvas.clientWidth, vh = canvas.clientHeight;
+  for (const p of list) {
+    if (!p.look.say) continue;
+    const d = Math.hypot(p.pos.x - pl.x, p.pos.z - pl.z);
+    if (d > SAY_RANGE) continue;
+    const hp = headPos(p.id, .3), sp = hp && project(hp);
+    if (!sp || sp.x < -40 || sp.x > vw + 40 || sp.y < 0 || sp.y > vh + 40) continue;
+    says.push({ d, p, sx: sp.x, sy: sp.y });
+  }
+  says.sort((a, b) => a.d - b.d);
+  // 先寫內容（只在換句時改 DOM），尺寸用每句的快取（每句只量一次），再算位置、最後一次寫 transform：每幀不會反覆強制排版
+  const items = says.slice(0, SAY_MAX).map(it => {
+    const html = sayMarkup(it.p.look.say.text);
+    return { ...it, html, el: screens.bubble('say' + it.p.id, html, 'say ' + it.p.look.say.set) };
+  });
+  const placed = []; // 已放好的泡泡框（中心 x、底 y、寬、高）：近的人先放
+  const hits = (x, y, w, h) => placed.find(b => Math.abs(x - b.x) < (w + b.w) / 2 + 2 && y > b.y - b.h && y - h < b.y);
+  for (const it of items) {
+    const size = saySize(it.html, it.el);
+    const k = Math.max(.85, Math.min(1, 3.2 / Math.max(it.d, .1))); // 遠一點的泡泡小一點，但不小於 85%（手機 6 m 外約 11 px 字）
+    const w = size.w * k, h = (size.h + 10) * k;
+    let x = it.sx, y = it.sy, b = hits(x, y, w, h);
+    if (b) { // 疊到：先往說話者那一側橫移（尾巴改成一條線連回自己頭上），放不下才往上推
+      const side = it.sx >= b.x ? 1 : -1, nx = b.x + side * ((w + b.w) / 2 + 6);
+      const ny = y - 22; // 抬高一點，引線斜斜往下指到頭上才看得出來
+      if (!hits(nx, ny, w, h) && nx - w / 2 > 4 && nx + w / 2 < vw - 4) { x = nx; y = ny; }
+      else for (let n = 0; (b = hits(x, y, w, h)) && n < 8; n++) y = b.y - b.h - 2;
+    }
+    placed.push({ x, y, w, h });
+    const led = x !== it.sx || y !== it.sy;
+    it.el.classList.toggle('led', led);
+    it.el.style.transform = `translate(${x}px, ${y}px) scale(${k.toFixed(3)}) translate(-50%, -100%)`;
+    if (led) { // 指回說話者頭上的引線：從泡泡底部中央到頭頂
+      const dx = it.sx - x, dy = it.sy - y, len = Math.hypot(dx, dy);
+      screens.label('lead' + it.p.id, '', 'say-lead').style.transform = `translate(${x}px, ${y}px) rotate(${Math.atan2(dy, dx)}rad) scaleX(${len.toFixed(1)})`;
+    }
+  }
   for (const [id, s] of view.shouts) {
     if (now > s.until) { view.shouts.delete(id); continue; }
     const p = headPos(id, .45), sp = p && project(p);

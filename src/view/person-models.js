@@ -17,6 +17,8 @@ const OUTFITS = [
   { skin: '#d2a07c', hair: '#2a2321', style: 'cap', cap: '#2e3a4f', top: '#d9893f', sleeves: 'short', legs: '#3a3f47', shoes: '#ececec' },
   { skin: '#e0b896', hair: '#141212', style: 'bun', top: '#2f6f6a', sleeves: 'long', legs: '#b7a88f', shoes: '#3c3734' },
   { skin: '#cf9d7a', hair: '#3b302b', style: 'short', top: '#a33a46', sleeves: 'long', legs: '#3d414b', shoes: '#cfc8b8' },
+  // 長輩（look.elder）：白髮、毛衣背心；只給長輩用，一般乘客的 made % BASE_OUTFITS 抽不到
+  { skin: '#d0a07e', hair: '#ecebe6', style: 'short', top: '#7d6a55', sleeves: 'long', legs: '#b9ad94', shoes: '#3a322c' },
 ];
 
 const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
@@ -163,7 +165,7 @@ function roundRect(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcT
 
 export function createPeople(B, scene) {
   const studio = buildStudio(B, scene), S = studio.sources;
-  const rigs = new Map(), free = [];
+  const rigs = new Map(), free = [], freeElder = [];
   let made = 0;
 
   function makeRig(outfit) {
@@ -244,6 +246,19 @@ export function createPeople(B, scene) {
       else { const sg = L.s < 0 ? -sw : sw; L.arm.rotation.set(w * .35 * sg, 0, L.s * .1); L.forearm.rotation.set(-.15 - w * .2, 0, 0); }
     }
     let headPitch = 0, headYaw = 0, headRoll = 0, jaw = 0;
+
+    // 長輩：駝背、膝蓋微彎；碎念時再往前彎、低頭瞪人，右手往前下方一下一下地指，左手背在後面
+    if (look.elder && !seated) {
+      r.torso.rotation.x += .18; headPitch -= .12;
+      for (const L of [r.left, r.right]) { L.leg.rotation.x -= .06; L.shin.rotation.x += .1; }
+      if (look.nagging) {
+        const jab = Math.max(0, Math.sin(t * 6.5 + r.seed));
+        r.torso.rotation.x += .14; headPitch += .32; headYaw += .14 * Math.sin(t * 4.1 + r.seed);
+        r.right.arm.rotation.set(-1.15 - .12 * jab, 0, -.12); r.right.forearm.rotation.set(-.25 + .2 * jab, 0, 0);
+        r.left.arm.rotation.set(.45, 0, .12); r.left.forearm.rotation.set(-1.1, 0, 0);
+      }
+    }
+    if (look.nagged) headYaw += .3 * Math.sign(Math.sin(r.seed) || 1);
 
     // phone in the left hand, held up in front of the face
     const phone = look.phone || null;
@@ -338,14 +353,15 @@ export function createPeople(B, scene) {
         seen.add(p.id);
         let r = rigs.get(p.id);
         if (!r) {
-          r = free.pop() || makeRig(p.outfit ?? (made++ % OUTFITS.length));
+          const elder = !!p.look?.elder, pool = elder ? freeElder : free;
+          r = pool.pop() || makeRig(elder ? ELDER : p.outfit ?? (made++ % BASE_OUTFITS));
           r.id = p.id; r.last = null; r.hitT = r.fixT = -1; r.glareT = 0; r.turnAmt = 0; r.walk = 0; r.wasSlapped = !!p.slapped; r.wasCorrected = !!p.corrected;
           r.yaw = p.heading ?? 0; r.scale = .93 + (hash(p.id) % 8) / 100; r.proxy.metadata.id = p.id;
           r.root.setEnabled(true); rigs.set(p.id, r);
         }
         pose(r, p, dt, player);
       }
-      for (const [id, r] of rigs) if (!seen.has(id)) { r.root.setEnabled(false); rigs.delete(id); free.push(r); }
+      for (const [id, r] of rigs) if (!seen.has(id)) { r.root.setEnabled(false); rigs.delete(id); (r.outfit === ELDER ? freeElder : free).push(r); }
     },
     /** Play the slap reaction right now (also triggered automatically when passenger.slapped turns true). */
     hit(id) { const r = rigs.get(id); if (r) r.hitT = 0; },
@@ -358,4 +374,5 @@ export function createPeople(B, scene) {
   };
 }
 
+const BASE_OUTFITS = 10, ELDER = 10;
 function hash(v) { const s = String(v); let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h; }
