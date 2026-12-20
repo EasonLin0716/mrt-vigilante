@@ -1,11 +1,11 @@
 // 遊戲狀態機：時間推進、拍肩、巴掌、結局（ARCHITECTURE「核心 API」）。
 import { CONFIG, VTYPES } from './config.js';
 import { STATIONS, LAST_STATION } from './stations.js';
-import { generatePlan, occupancyAt, orangeSince } from './generator.js';
+import { generatePlan, occupancyAt, orangeSince, planRelocation } from './generator.js';
 import { phaseAt, scheduleEvents, totalDuration, q } from './schedule.js';
 import { lightOf } from './crowd.js';
 import { passengerPose } from './motion.js';
-import { judgeSlap, computeResults, isViolating } from './rules.js';
+import { judgeSlap, computeResults, isViolating, isDoorBlocking } from './rules.js';
 
 export function createGame({ seed = 1, config } = {}) {
   const cfg = config ? { ...CONFIG, ...config } : CONFIG;
@@ -14,9 +14,9 @@ export function createGame({ seed = 1, config } = {}) {
   for (const p of all) {
     Object.assign(p, {
       pos: { x: 0, z: 0 }, heading: 0, seated: false, walking: false,
-      look: { bag: null, phone: null, chewing: false, talking: false, gesturing: false, blockingDoor: false, steppedOut: false, dots: false,
+      look: { bag: null, phone: null, snack: null, talking: false, gesturing: false, blockingDoor: false, crossArms: false, steppedOut: false, dots: false,
         elder: !!p.elder, nagging: false, nagged: false, say: null },
-      turned: false, slapped: false, corrected: false, correctedAt: null,
+      turned: false, slapped: false, corrected: false, correctedAt: null, relocate: null,
     });
   }
 
@@ -52,7 +52,9 @@ export function createGame({ seed = 1, config } = {}) {
     };
   }
 
-  const stepOutActive = (p, so) => p.kind === 'decoy' || (p.corrected && so.start > p.correctedAt);
+  // 擋門干擾者每次都退；門神被打對後會離開門口（relocate），留在門口的（來不及走）才照舊退出門外讓人
+  const stepOutActive = (p, so) => p.kind === 'decoy' || (p.corrected && !p.relocate && so.start > p.correctedAt);
+  const relocated = []; // 這局被移走的門神保留的位置 { spot, from, to }
   // 讓座換位只在讓座俠沒被打對時發生（打對一定在讓座之前，因為讓座之後他已經不算違規）
   const swapActive = (p) => !all[p.swap.hero].corrected;
   const lines = cfg.sayLines;
@@ -74,14 +76,22 @@ export function createGame({ seed = 1, config } = {}) {
       const L = p.look;
       const started = (x) => x != null && t >= x;
       L.bag = p.vtype === 'backpack' ? (p.corrected ? 'hand' : p.bag) : null;
-      L.phone = null; L.chewing = false; L.talking = false; L.gesturing = false; L.blockingDoor = false; L.dots = false;
+      L.phone = null; L.snack = null; L.talking = false; L.gesturing = false; L.blockingDoor = false; L.crossArms = false; L.dots = false;
       L.steppedOut = p.door != null && pose.outside;
       if (p.kind === 'violator' && p.vtype === 'drama' && started(p.violationStart)) L.phone = p.corrected ? 'buds' : 'loud';
       else if (p.kind === 'decoy' && p.vtype === 'drama' && started(p.behaviorStart)) L.phone = 'buds';
       else if (p.usesPhone) L.phone = 'quiet';
-      if (p.kind === 'violator' && p.vtype === 'gum') L.chewing = started(p.violationStart) && !p.corrected;
-      if (p.kind === 'decoy' && p.vtype === 'gum' && started(p.behaviorStart)) { L.talking = true; L.gesturing = true; L.phone = null; }
-      if (p.kind === 'violator' && p.vtype === 'door') L.blockingDoor = L.dots = isViolating(p, ctx, cfg);
+      // 吃鹹酥雞（內部 id 仍是 gum）：違規者上車時拎著封好的紙袋（合法），violationStart 打開開吃，被打對後折好收起來拎著；
+      // 干擾者整趟拎著封好的紙袋，behaviorStart 起講電話／聊天、比手勢（拎袋子合法，吃才違規）
+      if (p.vtype === 'gum') { L.snack = p.kind === 'violator' && started(p.violationStart) && !p.corrected ? 'eat' : 'carry'; L.phone = null; }
+      if (p.kind === 'decoy' && p.vtype === 'gum' && started(p.behaviorStart)) { L.talking = true; L.gesturing = true; }
+      // 門神：開門守門時擋在門口（頭上「……」）；被抱怨過之後門關了也一直抱胸（可打），見 rules.isViolating
+      if (p.kind === 'violator' && p.vtype === 'door') {
+        const on = isViolating(p, ctx, cfg);
+        L.blockingDoor = L.dots = on && isDoorBlocking(p, ctx, cfg);
+        L.crossArms = on;
+        if (on) L.phone = null; // 抱胸時手上不拿手機（手機會蓋掉抱胸的手）
+      }
       // 對話泡泡：讓座俠碎念；擋門時卡住的下車乘客抱怨（擋門違規者已被打對就不說）
       L.say = null; L.nagging = false; L.nagged = false;
       if (p.kind === 'violator' && p.vtype === 'yield') {
@@ -95,7 +105,14 @@ export function createGame({ seed = 1, config } = {}) {
         if (L.nagged) L.phone = 'quiet'; // 低頭滑手機裝沒聽到
       }
       const ds = p.doorSay;
-      if (ds && t >= ds.t0 && t < ds.t1 && !all[ds.blocker].corrected) L.say = { set: 'door', line: ds.line, text: lines.door[ds.line], t0: ds.t0 };
+      if (ds && t >= ds.t0 && t < ds.t1 && !all[ds.blocker].corrected) L.say = { set: ds.set, line: ds.line, text: lines[ds.set][ds.line], t0: ds.t0 };
+      // 門神回嗆：每句抱怨之後 0.6–0.9 s「乾你屁事」，顯示 2 s；兩句重疊時取最晚開口的那句。to = 抱怨的人的位置（view 轉頭瞪他）
+      if (p.retorts && !p.corrected) {
+        for (let i = p.retorts.length - 1; i >= 0; i--) {
+          const r = p.retorts[i];
+          if (t >= r.t0 && t < r.t1) { const o = all[r.to]; L.say = { set: 'retort', line: 0, text: lines.retort[0], t0: r.t0, to: { x: o.pos.x, z: o.pos.z } }; break; }
+        }
+      }
       L.talking = L.talking || !!L.say;
       p.turned = !!s.tap && s.tap.id === p.id && s.tap.phase === 'window';
     }
@@ -166,6 +183,10 @@ export function createGame({ seed = 1, config } = {}) {
       p.corrected = true;
       p.correctedAt = s.time;
       s.caught[p.vtype]++;
+      if (p.vtype === 'door') {
+        p.relocate = planRelocation(plan, p, q(s.time + cfg.relocateDelay), cfg, relocated);
+        if (p.relocate) relocated.push({ spot: p.relocate.to, from: p.relocate.at, to: p.exitTime });
+      }
       emit({ type: 'slapOk', time: s.time, id: p.id, vtype: p.vtype, points: r.points, bonus: r.bonus });
       emit({ type: 'corrected', time: s.time, id: p.id, vtype: p.vtype });
     } else {

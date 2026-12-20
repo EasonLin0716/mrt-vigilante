@@ -119,8 +119,20 @@ const ACCESSORIES = {
   phone: () => sculptor().block(-.036, .036, -.075, .075, -.006, .006, '#151516'),
   earbud: () => sculptor().ball(0, 0, 0, .011, .016, .011, '#f7f7f7', 6).stack([[-.035, .004], [0, .005]], '#f7f7f7', 5),
   tissue: () => sculptor().ball(0, 0, 0, .035, .03, .03, '#fafafa', 6),
-  gumPack: () => sculptor().block(-.035, .035, -.012, .012, -.02, .02, '#38b26b'),
+  // 鹹酥雞紙袋（與 glTF 版同一款）：白紙袋、紅色印字帶、油漬、袋口冒出炸物與九層塔；封好的袋子；插一塊的竹籤（沿 -y）
+  snack: () => snackBag(sculptor())
+    .ball(-.025, .18, .005, .03, .026, .026, '#c97a24', 6).ball(.022, .185, -.008, .028, .024, .024, '#dc9534', 6)
+    .ball(.0, .195, .012, .026, .022, .022, '#b8661e', 6).ball(.03, .175, .018, .022, .02, .02, '#e0a040', 6)
+    .ball(-.03, .19, -.015, .018, .006, .014, '#3f8f3a', 5),
+  snackClosed: () => snackBag(sculptor()).block(-.058, .058, .155, .185, -.022, .022, '#e9e1cf').block(-.058, .058, .165, .175, -.024, .024, '#c62a2a'),
+  skewer: () => sculptor().block(-.0025, .0025, -.15, 0, -.0025, .0025, '#d8c088').ball(0, -.14, 0, .02, .018, .018, '#cf8428', 6),
 };
+function snackBag(s) {
+  return s.block(-.06, .06, 0, .17, -.035, .035, '#f4efe2').block(-.0605, .0605, .1, .125, -.0355, .0355, '#c62a2a')
+    .ball(-.025, .06, .036, .016, .012, .002, '#d4ab68', 6).ball(.03, .035, .036, .012, .01, .002, '#d9b373', 6).ball(.012, .14, .036, .01, .008, .002, '#d4ab68', 6)
+    .ball(.032, .075, -.036, .014, .011, .002, '#d4ab68', 6);
+}
+const EAT_CYCLE = 3.6;
 
 const ease = (dt, rate) => 1 - Math.exp(-rate * dt), mix = (a, b, t) => a + (b - a) * t;
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -131,7 +143,6 @@ function buildStudio(B, scene) {
   material.specularColor.set(0, 0, 0);
   const unlit = (name, color, alpha) => { const m = new B.StandardMaterial(name, scene); m.disableLighting = true; m.emissiveColor = B.Color3.FromHexString(color); m.specularColor.set(0, 0, 0); if (alpha) m.alpha = alpha; return m; };
   const screenVideo = unlit('screen video', '#ffb3e0'), screenDim = unlit('screen dim', '#7fb2d9');
-  const bubbleMat = new B.StandardMaterial('bubble', scene); bubbleMat.diffuseColor = B.Color3.FromHexString('#ff8fc0'); bubbleMat.emissiveColor = B.Color3.FromHexString('#ff6fae').scale(.45); bubbleMat.specularColor.set(.4, .4, .4); bubbleMat.alpha = .9;
   const sprite = (name, w, h, draw) => {
     const tex = new B.DynamicTexture(name, { width: 256, height: 256 }, scene, true); tex.hasAlpha = true;
     const c = tex.getContext(); c.clearRect(0, 0, 256, 256); draw(c); tex.update();
@@ -147,9 +158,15 @@ function buildStudio(B, scene) {
     hand: sprite('handprint', .1, .1, c => { c.fillStyle = 'rgba(220,30,40,.75)'; c.beginPath(); c.ellipse(128, 160, 62, 70, 0, 0, Math.PI * 2); c.fill(); for (const [x, a] of [[64, -.35], [100, -.12], [140, .05], [178, .25]]) { c.save(); c.translate(x, 100); c.rotate(a); c.beginPath(); c.ellipse(0, -40, 18, 52, 0, 0, Math.PI * 2); c.fill(); c.restore(); } c.beginPath(); c.ellipse(214, 170, 18, 44, -.9, 0, Math.PI * 2); c.fill(); }),
   };
   sources.glow = sprite('screen glow', .34, .34, c => { const g = c.createRadialGradient(128, 128, 4, 128, 128, 126); g.addColorStop(0, 'rgba(255,190,235,.95)'); g.addColorStop(.35, 'rgba(200,140,255,.45)'); g.addColorStop(1, 'rgba(120,80,255,0)'); c.fillStyle = g; c.fillRect(0, 0, 256, 256); });
-  const bubble = B.MeshBuilder.CreateSphere('gum bubble', { diameter: 1, segments: 8 }, scene); bubble.material = bubbleMat; bubble.isVisible = false; bubble.isPickable = false;
+  sources.steam = sprite('snack steam', .22, .32, c => {
+    c.lineCap = 'round';
+    for (const [w, col] of [[22, 'rgba(120,90,60,.55)'], [11, 'rgba(255,250,240,.98)']]) {
+      c.lineWidth = w; c.strokeStyle = col;
+      for (const x0 of [70, 128, 186]) { c.beginPath(); for (let y = 236; y >= 24; y -= 4) { const x = x0 + 16 * Math.sin((236 - y) / 34 + x0); y === 236 ? c.moveTo(x, y) : c.lineTo(x, y); } c.stroke(); }
+    }
+  });
   const screenGeo = (name, m) => { const p = B.MeshBuilder.CreatePlane(name, { width: .062, height: .132 }, scene); p.material = m; p.isVisible = false; p.isPickable = false; return p; };
-  sources.screenVideo = screenGeo('screen video', screenVideo); sources.screenDim = screenGeo('screen dim', screenDim); sources.bubble = bubble;
+  sources.screenVideo = screenGeo('screen video', screenVideo); sources.screenDim = screenGeo('screen dim', screenDim);
   for (const [k, f] of Object.entries(ACCESSORIES)) { const m = f().mesh(B, scene, 'acc ' + k, material); m.isVisible = false; sources[k] = m; }
   const proxy = B.MeshBuilder.CreateBox('pick proxy', { size: 1 }, scene); proxy.isVisible = false; proxy.isPickable = false;
   sources.proxy = proxy;
@@ -189,13 +206,15 @@ export function createPeople(B, scene) {
     r.screenDim = inst(S.screenDim, 'screen', r.phone, 0, 0, .009); r.screenDim.rotation.y = Math.PI;
     r.glow = inst(S.glow, 'glow', r.phone, 0, 0, .02); r.glow.billboardMode = B.Mesh.BILLBOARDMODE_ALL;
     r.buds = [-1, 1].map(k => inst(S.earbud, 'earbud', head, k * .093, .13, .01));
-    r.bubble = inst(S.bubble, 'bubble', head, 0, .07, .11);
     r.dots = inst(S.dots, 'dots', root, 0, 1.96, 0); r.dots.billboardMode = B.Mesh.BILLBOARDMODE_ALL;
     r.what = inst(S.what, 'what', head, .13, .3, 0); r.what.billboardMode = B.Mesh.BILLBOARDMODE_ALL;
     r.stars = [0, 1, 2].map(() => { const m = inst(S.star, 'star', head, 0, .32, 0); m.billboardMode = B.Mesh.BILLBOARDMODE_ALL; return m; });
     r.hand = inst(S.hand, 'handprint', head, .068, .1, .074); r.hand.rotation.y = .64;
     r.tissue = inst(S.tissue, 'tissue', r.right.forearm, 0, -ARM_F - .07, .03);
-    r.gum = inst(S.gumPack, 'gum pack', r.right.forearm, 0, -ARM_F - .06, .04);
+    r.snack = inst(S.snack, 'snack', torso, -.05, -.02, .27); // 托在肚子前
+    r.snackClosed = inst(S.snackClosed, 'snack closed', r.left.forearm, 0, -ARM_F - .27, 0);
+    r.skewer = inst(S.skewer, 'skewer', r.right.forearm, 0, -ARM_F - .05, .03);
+    r.steam = [0, 1].map(() => { const m = inst(S.steam, 'steam', r.snack, 0, .3, 0); m.billboardMode = B.Mesh.BILLBOARDMODE_ALL; return m; });
     r.proxy = S.proxy.createInstance('pick'); r.proxy.parent = root; r.proxy.isVisible = false;
     r.proxy.isPickable = true; r.proxy.metadata = { person: r };
     root.setEnabled(false);
@@ -260,12 +279,31 @@ export function createPeople(B, scene) {
     }
     if (look.nagged) headYaw += .3 * Math.sign(Math.sin(r.seed) || 1);
 
+    // 門神：抱胸（兩條前臂橫在胸前交疊，左前臂在外）、雙腳張開、挺胸抬下巴
+    if ((look.blockingDoor || look.crossArms) && !seated && !(w > .3)) {
+      for (const L of [r.left, r.right]) {
+        const front = L.s < 0;
+        L.arm.rotation.set(front ? -.7 : -.55, 0, -L.s * .22); L.forearm.rotation.set(-1.65, -L.s * (front ? 1.45 : 1.3), 0);
+        L.leg.rotation.z = L.s * .12;
+      }
+      r.torso.rotation.x -= .08; headPitch -= .16;
+    }
+    // 回嗆「乾你屁事」：頭一甩轉向抱怨的人、下巴往前頂
+    if (look.say?.set === 'retort') {
+      const say = look.say;
+      if (r.retortKey !== say.t0) { r.retortKey = say.t0; r.retortT = 0; }
+      r.retortT += dt;
+      const k = r.retortT, jerk = k < .12 ? k / .12 : Math.exp(-(k - .12) * 5);
+      if (say.to) { const want = wrap(Math.atan2(say.to.x - p.pos.x, say.to.z - p.pos.z) - r.yaw); headYaw = mix(headYaw, clamp(want, -1.1, 1.1), Math.min(1, k / .12)); }
+      headPitch -= .22 * jerk; r.torso.rotation.x += .1 * jerk;
+    }
+
     // phone in the left hand, held up in front of the face
     const phone = look.phone || null;
     show(r.phone, !!phone); show(r.screenVideo, phone === 'loud' || phone === 'buds'); show(r.screenDim, phone === 'quiet');
     show(r.glow, phone === 'loud');
     if (phone === 'loud') r.glow.scaling.setAll(.85 + .25 * Math.abs(Math.sin(t * 5.3) * Math.sin(t * 2.1 + r.seed)));
-    if (phone) {
+    if (phone && !look.snack) {
       r.left.arm.rotation.set(-.35, 0, 0); r.left.forearm.rotation.set(-1.75, 0, 0);
       r.phone.rotation.set(-1.4, 0, 0); headPitch = .38;
           }
@@ -282,12 +320,50 @@ export function createPeople(B, scene) {
       else { setParent(r.bag, r.torso); r.bag.position.set(0, -.12, .3); r.bag.rotation.set(0, 0, 0); }
     }
 
+    // correction detected first: the 鹹酥雞 fold gesture below needs it
+    if (p.corrected && !r.wasCorrected) { r.fixT = 0; r.fixKind = p.vtype || (look.snack ? 'gum' : 'backpack'); }
+    r.wasCorrected = !!p.corrected;
+    // 吃鹹酥雞：左手托著紙袋在肚子前，右手用竹籤夾一塊送到嘴邊、咬、放下嚼（EAT_CYCLE 秒一口）；拎著＝封好的袋子掛在左手
+    const snack = look.snack || null, folding = r.fixT >= 0 && r.fixKind === 'gum';
+    const eating = snack === 'eat' || (folding && r.fixT < .9);
+    let chewing = false;
+    if (eating) {
+      r.left.arm.rotation.set(-.3, 0, -.08); r.left.forearm.rotation.set(-1.35, .7, 0);
+      const c = (t + r.seed) % EAT_CYCLE;
+      // pick（袋口）↔ bite（嘴邊）↔ rest（拿著嚼）：上臂 x、前臂 x／y
+      const PICK = [-.4, -1.45, -.75], BITE = [-1.35, -2.45, -.35], REST = [-.3, -1.3, -.2];
+      let a, b, f;
+      if (folding) { a = b = PICK; f = 0; }
+      else if (c < .7) { a = REST; b = PICK; f = Math.min(1, c / .35); }
+      else if (c < 1.2) { a = PICK; b = BITE; f = (c - .7) / .5; }
+      else if (c < 1.6) { a = b = BITE; f = 0; }
+      else if (c < 2.2) { a = BITE; b = REST; f = (c - 1.6) / .6; }
+      else { a = b = REST; f = 0; }
+      f = f * f * (3 - 2 * f);
+      r.right.arm.rotation.set(mix(a[0], b[0], f), 0, .05); r.right.forearm.rotation.set(mix(a[1], b[1], f), mix(a[2], b[2], f), 0);
+      headPitch += !folding && c >= 1.1 && c < 1.7 ? -.05 : c < .8 || folding ? .3 : .1;
+      chewing = !folding && c >= 1.4;
+      if (!folding && c >= 1.1 && c < 1.7) jaw = .16;
+    }
+    show(r.snack, eating && !(folding && r.fixT > .45)); show(r.skewer, eating && !(folding && r.fixT > .6));
+    if (eating) r.snack.position.set(-.05, seated ? .02 : -.02, seated ? .3 : .27);
+    const steamOn = snack === 'eat' && !folding;
+    // 香味線隨鏡頭距離縮放：近看（打巴掌的距離）縮小不擋臉，4–6 m 放大到看得出來
+    const steamK = Math.min(1.6, Math.max(.5, .5 + .25 * ((r.camD ?? 3) - 1)));
+    r.steam.forEach((m, i) => {
+      show(m, steamOn);
+      if (steamOn) { const f = (t * .6 + i * .5 + r.seed) % 1; m.position.set(-.13 + .04 * Math.sin(t * 2 + i * 3), .25 + .8 * f, 0); m.scaling.setAll(Math.min(1, 4 * Math.sin(Math.PI * f)) * (.85 + .45 * f) * steamK); }
+    });
+    const closed = (snack === 'carry' && !eating) || (folding && r.fixT > .45);
+    show(r.snackClosed, closed);
+    if (closed) {
+      if (folding && r.fixT < .9) { setParent(r.snackClosed, r.torso); r.snackClosed.position.copyFrom(r.snack.position); }
+      else if (seated) { setParent(r.snackClosed, r.torso); r.snackClosed.position.set(-.12, -.1, .3); }
+      else { setParent(r.snackClosed, r.left.forearm); r.snackClosed.position.set(0, -ARM_F - .27, 0); }
+    }
     // mouth: chewing is regular; talking is irregular with hand gestures
-    const bubbleCycle = (t + r.seed) % 6;
-    let bubble = 0;
-    if (look.chewing) {
+    if (chewing) {
       jaw = .05 + .09 * (.5 + .5 * Math.sin(t * Math.PI * 2 * 1.5));
-      if (bubbleCycle > 4.4) { const k = (bubbleCycle - 4.4) / 1.6; bubble = k < .9 ? .02 + .1 * k : 0; jaw = .1; }
     } else if (look.talking) {
       const n = Math.sin(t * 7.3 + r.seed) + .7 * Math.sin(t * 12.9 + r.seed * 2) + .5 * Math.sin(t * 4.1);
       const gate = Math.sin(t * .8 + r.seed) > -.35 ? 1 : 0;
@@ -298,7 +374,6 @@ export function createPeople(B, scene) {
       const R = r.right; R.arm.rotation.set(-.55 + .25 * Math.sin(t * 2.3 + r.seed), .2, .25 + .15 * Math.sin(t * 3.1));
       R.forearm.rotation.set(-1.2 + .45 * Math.sin(t * 4.3 + r.seed), 0, -.3);
     }
-    show(r.bubble, bubble > 0); if (bubble > 0) r.bubble.scaling.setAll(bubble);
     show(r.dots, !!look.dots);
 
     // turn to face the player when tapped
@@ -328,18 +403,14 @@ export function createPeople(B, scene) {
     } else { for (const s of r.stars) show(s, false); show(r.hand, false); }
 
     // correction: a short scripted gesture, then the look fields from core take over
-    if (p.corrected && !r.wasCorrected) { r.fixT = 0; r.fixKind = p.vtype || (look.chewing ? 'gum' : 'backpack'); }
-    r.wasCorrected = !!p.corrected;
-    show(r.tissue, false); show(r.gum, false);
+    show(r.tissue, false);
     if (r.fixT >= 0) {
       r.fixT += dt; const k = r.fixT, R = r.right, up = Math.min(1, k / .35) * Math.min(1, Math.max(0, (1.4 - k) / .35));
-      if (r.fixKind === 'gum') { R.arm.rotation.set(-1.0 * up, 0, .35 * up); R.forearm.rotation.set(-1.9 * up, 0, -.6 * up); show(r.tissue, up > .2); jaw = Math.max(jaw, .12 * up); headPitch += .2 * up; }
+      if (r.fixKind === 'gum' && k >= .9 && k < 1.3) { const d = (k - .9) / .4; r.left.arm.rotation.set(-.35 * (1 - d), 0, .12); r.left.forearm.rotation.set(-1.25 * (1 - d), 0, 0); } // 折好的袋子垂到左手邊拎著
       else if (r.fixKind === 'drama') { const Lf = r.left; Lf.arm.rotation.set(-.6, 0, .1); R.arm.rotation.set(-.9 * up, 0, .2 * up); R.forearm.rotation.set(-1.7 * up, 0, -.2 * up); }
       else if (r.fixKind === 'backpack') { R.arm.rotation.set(-.7 * up, 0, .3 * up); R.forearm.rotation.set(-1.2 * up, 0, 0); }
       if (k > 1.5) r.fixT = -1;
     }
-    // a violator who is about to start: optional 'unwrap' cue
-    if (look.unwrapping) { const R = r.right; R.arm.rotation.set(-.8, 0, .25); R.forearm.rotation.set(-1.6, 0, -.4); show(r.gum, true); }
 
     r.head.rotation.set(headPitch, headYaw, headRoll);
     r.jaw.rotation.set(jaw, 0, 0);
@@ -355,10 +426,11 @@ export function createPeople(B, scene) {
         if (!r) {
           const elder = !!p.look?.elder, pool = elder ? freeElder : free;
           r = pool.pop() || makeRig(elder ? ELDER : p.outfit ?? (made++ % BASE_OUTFITS));
-          r.id = p.id; r.last = null; r.hitT = r.fixT = -1; r.glareT = 0; r.turnAmt = 0; r.walk = 0; r.wasSlapped = !!p.slapped; r.wasCorrected = !!p.corrected;
+          r.id = p.id; r.last = null; r.hitT = r.fixT = -1; r.retortKey = null; r.retortT = 0; r.glareT = 0; r.turnAmt = 0; r.walk = 0; r.wasSlapped = !!p.slapped; r.wasCorrected = !!p.corrected;
           r.yaw = p.heading ?? 0; r.scale = .93 + (hash(p.id) % 8) / 100; r.proxy.metadata.id = p.id;
           r.root.setEnabled(true); rigs.set(p.id, r);
         }
+        const cp = scene.activeCamera?.globalPosition; r.camD = cp ? Math.hypot(p.pos.x - cp.x, p.pos.z - cp.z) : 3;
         pose(r, p, dt, player);
       }
       for (const [id, r] of rigs) if (!seen.has(id)) { r.root.setEnabled(false); rigs.delete(id); (r.outfit === ELDER ? freeElder : free).push(r); }

@@ -134,8 +134,11 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #120d0f; col
 .lbl.say.led::after, .lbl.say.led::before { display: none; } /* 橫移過的泡泡改用引線指回說話者 */
 .lbl.say-lead { width: 1px; height: 2px; margin-top: -1px; background: #333; transform-origin: 0 50%; box-shadow: 0 0 0 1px rgba(255,255,255,.9); }
 .lbl.say.yield { border: 2px solid #c0392b; }
+/* 門神回嗆「乾你屁事」：黑底白字、粗框，和抱怨的白泡泡一眼分開 */
+.lbl.say.retort { background: #1d1d1f; color: #fff; border: 2px solid #ff4d3d; font-size: 18px; letter-spacing: 1px; }
+.lbl.say.retort::after { border-top-color: #1d1d1f; }
 .lbl.say.yield::before { content: ""; position: absolute; left: 50%; bottom: -12px; margin-left: -6px; border: 9px solid transparent; border-top-color: #c0392b; border-bottom: 0; border-left-width: 4px; }
-@media (max-height: 480px) { .lbl.say { font-size: 13px; padding: 5px 9px 6px; border-radius: 11px; } }
+@media (max-height: 480px) { .lbl.say { font-size: 13px; padding: 5px 9px 6px; border-radius: 11px; } .lbl.say.retort { font-size: 15px; } }
 .lbl.vmark { padding: 1px 5px; border-radius: 3px; background: rgba(215,25,47,.85); color: #fff; font: 600 11px/1.3 ui-monospace, Menlo, monospace; }
 .lbl.vmark.on { background: #ffd23f; color: #111; }
 .lbl.vmark.done { background: rgba(60,160,90,.8); }

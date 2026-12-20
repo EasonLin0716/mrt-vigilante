@@ -256,11 +256,11 @@ function drawPotatoes(c, W, H) {
   potato(c, x0 + 46, 67, .42, true);
   text(c, '爛番薯 Rotten Potatoes', x0 + 84, 42, cw - 100, 50, { weight: '900', max: 40 });
   const colW = (cw - 40) / 2;
-  potato(c, x0 + 30 + colW * .5, 160, .9, true);
-  text(c, '97%', x0 + 20, 196, colW, 86, { color: '#c8331e', align: 'center', max: 100, fat: 4 });
+  potato(c, x0 + 30 + colW * .5, 160, .9, false); // 38% < 60% → rotten: no sprout
+  text(c, '38%', x0 + 20, 196, colW, 86, { color: '#c8331e', align: 'center', max: 100, fat: 4 });
   text(c, '爛番薯指數', x0 + 20, 282, colW, 30, { weight: '600', color: '#333', align: 'center', max: 28 });
   popcorn(c, x0 + 20 + colW * 1.5, 160, .9);
-  text(c, '94%', x0 + 20 + colW, 196, colW, 86, { color: '#d88a10', align: 'center', max: 100, fat: 4 });
+  text(c, '85%', x0 + 20 + colW, 196, colW, 86, { color: '#d88a10', align: 'center', max: 100, fat: 4 });
   text(c, '觀眾爆米花', x0 + 20 + colW, 282, colW, 30, { weight: '600', color: '#333', align: 'center', max: 28 });
   c.fillStyle = '#ddd'; c.fillRect(x0 + 20 + colW, 130, 2, 180);
 }

@@ -1,6 +1,6 @@
 <meta charset="utf-8">
 <title>捷運糾察隊原型畫面</title>
-<meta name="claude:search" content="「捷運糾察隊」網頁遊戲的線框圖原型畫面。以台北捷運紅線車廂為舞台的第一人稱觀察遊戲，玩家找出背包不手提、外放短劇、擋門、嚼口香糖、逼人讓座（讓座俠）的乘客。頁面依序展示標題、行駛中、海報與觀察板、開門下客、巴掌窗口、判定回饋、結算、社群貼文結局，以及手機橫向操作畫面。">
+<meta name="claude:search" content="「捷運糾察隊」網頁遊戲的線框圖原型畫面。以台北捷運紅線車廂為舞台的第一人稱觀察遊戲，玩家找出背包不手提、外放短劇、擋門、在車上吃鹹酥雞、逼人讓座（讓座俠）的乘客。頁面依序展示標題、行駛中、海報與觀察板、開門下客、巴掌窗口、判定回饋、結算、社群貼文結局，以及手機橫向操作畫面。">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -258,7 +258,7 @@ footer { color: var(--muted); font-size: 13px; }
             <div class="row">背包不手提<svg viewBox="0 0 90 30" aria-hidden="true"><path class="tally" d="M4 4h22M15 4v22M15 14h9"/></svg></div>
             <div class="row">外放短劇<svg viewBox="0 0 90 30" aria-hidden="true"><path class="tally" d="M4 6h22"/></svg></div>
             <div class="row">死守門口<svg viewBox="0 0 90 30" aria-hidden="true"></svg></div>
-            <div class="row">嚼口香糖<svg viewBox="0 0 90 30" aria-hidden="true"><path class="tally" d="M4 6h22M15 6v20"/></svg></div>
+            <div class="row">吃鹹酥雞<svg viewBox="0 0 90 30" aria-hidden="true"><path class="tally" d="M4 6h22M15 6v20"/></svg></div>
           </div>
           <div class="right">
             <h4>你的失誤</h4>
@@ -275,9 +275,9 @@ footer { color: var(--muted); font-size: 13px; }
       <h2><span class="code">D3</span>海報與觀察板特寫</h2>
       <p>玩家走近牆面時看到的樣子。這兩樣東西取代了 HUD 和新手教學。</p>
       <ol>
-        <li>5 張海報各講一種違規，左邊 ✕ 是違規，右邊 ○ 是合法的樣子。這裡以背包為例，另外四張是：插耳機、先退出門外、口香糖，以及掛在後端優先席上方的「優先席不是審判席」（讓座俠，2026-12-19 新增）。</li>
+        <li>5 張海報各講一種違規，左邊 ✕ 是違規，右邊 ○ 是合法的樣子。這裡以背包為例，另外四張是：插耳機、先退出門外、車廂內禁止飲食（鹹酥雞），以及掛在後端優先席上方的「優先席不是審判席」（讓座俠，2026-12-19 新增）。</li>
         <li>觀察板的左半記錄五種違規各抓到的人（第五列「讓座俠」），右半記錄你的失誤（Q42）。「打錯人」第 3 筆、「亂拍肩」第 7 筆就會觸發結局。</li>
-        <li>畫面上的記號是正字的筆畫：上面這個例子是背包 3 筆、短劇 1 筆、口香糖 2 筆；打錯 1 次、亂拍 6 次。</li>
+        <li>畫面上的記號是正字的筆畫：上面這個例子是背包 3 筆、短劇 1 筆、鹹酥雞 2 筆；打錯 1 次、亂拍 6 次。</li>
       </ol>
       <span class="chg">新增的畫面，取代原本的「糾察手冊」</span>
     </div>
@@ -305,7 +305,7 @@ footer { color: var(--muted); font-size: 13px; }
       <p>按 E 拍肩 → 0.5 秒後對方轉頭 → 準心外圈出現 2 秒的倒數環。</p>
       <ol>
         <li>倒數環從滿圈逐漸減少，數字是剩下的秒數。</li>
-        <li>對方臉上的「？」表示他疑惑；這位正在嚼口香糖，吹出泡泡。</li>
+        <li>對方臉上的「？」表示他疑惑；這位正在吃鹹酥雞：手上開口的紙袋冒著香味線（2026-12-20 取代嚼口香糖）。</li>
         <li>時間到還沒打，就算一次白拍，觀察板「亂拍肩」多一筆。</li>
         <li>「左鍵 巴掌」的提示只在整局第一次開啟窗口時出現。</li>
       </ol>
@@ -318,8 +318,8 @@ footer { color: var(--muted); font-size: 13px; }
       <h2><span class="code">D6</span>打對與打錯</h2>
       <p>左半是打對，右半是打錯。實際遊戲中，兩種情況各自是一整個畫面。</p>
       <ol>
-        <li>打對：卡通大手、「啪！」、星星、紅手印，並浮出 +100。對方隨即改正，例如把口香糖吐進衛生紙。</li>
-        <li>違規成立後 2 秒內打對，再加「眼明手快 +50」。口香糖從放進嘴裡那刻起算（SPEC §6）。</li>
+        <li>打對：卡通大手、「啪！」、星星、紅手印，並浮出 +100。對方隨即改正，例如把鹹酥雞紙袋折好封口拎著；門神則離開門口找附近的空位坐。</li>
+        <li>違規成立後 2 秒內打對，再加「眼明手快 +50」。鹹酥雞從打開紙袋開吃那刻起算；門神被抱怨過之後門關著也能打，但不加分（SPEC §6）。</li>
         <li>打錯：對方罵回來，周圍乘客投以白眼，畫面晃一下，出現「嘖」，並浮出 −150。</li>
         <li>分數只浮出約 1 秒就消失；不顯示常駐的計數器，打錯的次數只記在觀察板上。</li>
       </ol>
@@ -337,7 +337,7 @@ footer { color: var(--muted); font-size: 13px; }
               <tr><td>背包不手提</td><td class="n">3</td><td class="n">1</td></tr>
               <tr><td>外放 AI 短劇</td><td class="n">3</td><td class="n">0</td></tr>
               <tr><td>死守門口</td><td class="n">1</td><td class="n">2</td></tr>
-              <tr><td>嚼口香糖</td><td class="n">2</td><td class="n">1</td></tr>
+              <tr><td>吃鹹酥雞</td><td class="n">2</td><td class="n">1</td></tr>
               <tr><td>打錯人</td><td class="n">2</td><td class="n">—</td></tr>
               <tr><td>亂拍肩</td><td class="n">4</td><td class="n">—</td></tr>
             </tbody>
@@ -429,7 +429,7 @@ footer { color: var(--muted); font-size: 13px; }
   <section class="open">
     <h2>2026-12-18 定案（Q43–Q49）</h2>
     <ol>
-      <li>眼明手快 +50 保留「違規成立後 2 秒內」；口香糖和短劇改成上車後第 1 到 3 站才開始違規，從那一刻起算。</li>
+      <li>眼明手快 +50 保留「違規成立後 2 秒內」；鹹酥雞（原口香糖）和短劇改成上車後第 1 到 3 站才開始違規，從那一刻起算。</li>
       <li>擋門違規者連續坐 3 到 4 站，他那一側每次開門都擋門。</li>
       <li>只有違規確實成立過的人，才算進結算的分母。</li>
       <li>短劇的聲音用 macOS 的 <code>say</code> 預先產生音檔。</li>
@@ -542,7 +542,7 @@ footer { color: var(--muted); font-size: 13px; }
       s += `<rect class="phone-dev" x="${x + sw * 0.02}" y="${top + H * 0.25}" width="${H * 0.045}" height="${H * 0.08}" rx="3"/>`;
     }
     if (o.buds) { s += `<circle class="bud" cx="${x - hr * 0.95}" cy="${top + hr * 1.1}" r="${hr * 0.18}"/><circle class="bud" cx="${x + hr * 0.95}" cy="${top + hr * 1.1}" r="${hr * 0.18}"/>`; }
-    if (o.gum) s += `<circle class="bubble" cx="${x + hr * 0.15}" cy="${top + hr * 1.75}" r="${hr * 0.45}"/>`;
+    if (o.snack) s += `<rect class="bubble" x="${x - hr * 0.35}" y="${top + hr * 2.1}" width="${hr * 0.7}" height="${hr * 0.85}"/>`; // 鹹酥雞紙袋
     if (o.dots) s += `<g><rect class="call" x="${x - hr * 1.2}" y="${top - hr * 2}" width="${hr * 2.4}" height="${hr * 1.2}" rx="${hr * 0.5}"/><text x="${x}" y="${top - hr * 1.1}" text-anchor="middle" class="lbl" style="font-size:${hr * 0.9}px">……</text></g>`;
     if (o.q) s += `<text x="${x + hr * 1.3}" y="${top - hr * 0.2}" class="lbl-v" style="font-size:${hr * 1.4}px">？</text>`;
     if (o.mark) {
@@ -660,7 +660,7 @@ footer { color: var(--muted); font-size: 13px; }
     let s = car(g, { light: 'o', window: 'city' });
     s += people(g, crowd(g, 10, 3, [[0.1, 0.5]]));
     // big near person, turned toward player
-    s += person(g, 0.0, 0.52, { face: 'front', gum: true, chew: true, q: true, k: 1.45 });
+    s += person(g, 0.0, 0.52, { face: 'front', snack: true, chew: true, q: true, k: 1.45 });
     s += num(980, 150, 2);
     // countdown ring
     const cx = 800, cy = 450, r = 46, frac = 0.7, C = 2 * Math.PI * r;

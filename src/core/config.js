@@ -23,7 +23,7 @@ export const CONFIG = Object.freeze({
   maxConcurrent: 3,
   backpackBoardRange: Object.freeze([1, 7]),   // R04–R10 上車（站索引）
   backpackSegmentRange: Object.freeze([2, 8]), // 坐過 R05–R11 開出的區間
-  startAfterStations: Object.freeze([1, 3]),   // 口香糖／短劇：上車後第 1–3 段之內開始
+  startAfterStations: Object.freeze([1, 3]),   // 吃鹹酥雞（內部 id 仍是 gum）／短劇：上車後第 1–3 段之內開始
   startOffsetInSegment: Object.freeze([3, 15]),
   doorRide: Object.freeze([3, 4]),             // 他那側開門至少 2 次，至少得坐 3 站（SPEC §5、§9）
   doorMinBlocks: 2,                            // 他在車上期間「他那一側開門」的最少次數
@@ -47,12 +47,25 @@ export const CONFIG = Object.freeze({
   sayEvery: 2.8,                               // 讓座俠每 2.8 s 換一句
   doorSayMax: 2,                               // 每次擋門最多 2 位卡住的下車乘客開口
   doorSayDuration: 2.6,
+  // 門神回嗆（SPEC §5）：每句抱怨開口後 0.6–0.9 s（依 id／站／順位確定性地取）回一句「乾你屁事」，顯示 2 s
+  retortDelay: Object.freeze([0.6, 0.9]),
+  retortDuration: 2,
   sayLines: Object.freeze({
     door: Object.freeze([
       '不好意思，麻煩借我過一下，我出不去啦！',
       '欸！擋門是怎樣？我要下車啦！',
       '讓開好不好！門都要關了，你很閒喔？',
     ]),
+    // 那扇門沒人下車時，月台上等著上車的人抱怨；再沒有就由車上離那扇門最近的乘客開口（SPEC §5）
+    doorBoard: Object.freeze([
+      '先生，你站門口我們是要怎麼上去？',
+      '門口讓一下啦！後面的人都上不去了！',
+    ]),
+    doorNear: Object.freeze([
+      '欸，站門口很擋路欸，往裡面走好不好？',
+      '你就不能往裡面站一點嗎？大家都在等耶。',
+    ]),
+    retort: Object.freeze(['乾你屁事']),
     yield: Object.freeze([
       '少年欸！博愛座看不懂喔？給我站起來！',
       '我們那個年代喔，看到長輩早就站起來了！',
@@ -76,6 +89,8 @@ export const CONFIG = Object.freeze({
   bonusWindow: 2,
   maxWrongSlaps: 3,
   maxWhiteTaps: 7,
+  relocateDelay: 1.3,       // 門神被打對後，挨完巴掌（約 1–1.5 s）才離開門口
+  relocateSeatRange: 5,     // 路線 5 m 內有空的一般座位就去坐，否則找最近的走道站位
 
   // 結算（SPEC §7）
   titles: Object.freeze([

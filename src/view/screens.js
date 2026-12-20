@@ -5,7 +5,7 @@
 
 import { VTYPES } from '../core/config.js';
 
-const VLABEL = { backpack: '背包不手提', drama: '外放 AI 短劇', door: '死守門口', gum: '嚼口香糖', yield: '讓座俠' };
+const VLABEL = { backpack: '背包不手提', drama: '外放 AI 短劇', door: '死守門口', gum: '吃鹹酥雞', yield: '讓座俠' };
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 export function createScreens({ stations }) {

@@ -138,46 +138,57 @@ test('結算分母：還沒開始碎念的讓座俠不算進分母', () => {
   assert.ok(g.results().yield.denominator >= 1);
 });
 
-test('擋門時卡住的下車乘客才開口：只在他守門、那扇門有人下車時；擋門違規者被打對後就不說', () => {
+test('擋門抱怨：只在他守門時；下車的人優先，那扇門沒人下車改由上車的人，都沒有才由車上最近的人；擋門違規者被打對後就不說', () => {
   let checked = 0, quiet = 0;
+  const sets = { door: 0, doorBoard: 0, doorNear: 0 };
   for (let seed = 1; seed <= 60; seed++) {
     const g = createGame({ seed });
     const ps = g.plan.passengers;
     for (const o of ps) {
       if (!o.doorSay) continue;
-      const b = ps[o.doorSay.blocker];
+      const b = ps[o.doorSay.blocker], k = o.doorSay.station, set = o.doorSay.set;
+      sets[set]++;
       assert.equal(b.kind, 'violator');
       assert.equal(b.vtype, 'door');
-      assert.equal(o.exitDoor, b.door, '從他守的那扇門下車');
-      assert.equal(o.alightIndex, o.doorSay.station);
-      const k = o.doorSay.station;
       assert.ok(k > b.boardIndex && k < b.alightIndex && doorSideOf(k) === b.door[0], '那一站他在擋門');
+      const alighters = ps.filter((x) => x.alightIndex === k && x.exitDoor === b.door);
+      if (set === 'door') { assert.equal(o.exitDoor, b.door, '從他守的那扇門下車'); assert.equal(o.alightIndex, k); }
+      else if (set === 'doorBoard') { assert.equal(alighters.length, 0, '有人下車就由下車的人說'); assert.equal(o.enterDoor, b.door); assert.equal(o.boardIndex, k); assert.ok(o.doorSay.t0 >= o.listFrom, '出現在月台上才開口'); }
+      else {
+        assert.equal(set, 'doorNear');
+        assert.equal(ps.filter((x) => x.doorSay?.blocker === b.id).length, 1, '車上的人只在整趟沒別人抱怨時開口');
+        assert.ok(o.enterTime < arrivalTime(k) && o.alightIndex > k && (o.kind === 'normal' || o.kind === 'decoy'), '車上已就位的乘客');
+      }
       const D = arrivalTime(k);
-      assert.ok(o.doorSay.t0 >= D + CONFIG.dwellPhases.openEnd && o.doorSay.t1 <= D + CONFIG.dwellDuration + 1, '開門期間');
+      assert.ok(o.doorSay.t0 >= D + CONFIG.dwellPhases.openEnd && o.doorSay.t0 < D + CONFIG.dwellDuration, '開門期間開口');
       assert.ok(o.doorSay.t1 - o.doorSay.t0 >= CONFIG.doorSayDuration - 1e-6);
+      assert.ok(o.doorSay.t1 <= D + CONFIG.dwellDuration + 1, '關門後 1 s 內說完');
     }
     // 實際看得到的時間：說話的人一直留在 passengers（下車後在月台上把話說完）
     for (const o of ps) if (o.doorSay) assert.ok(o.listUntil >= o.doorSay.t1, `seed ${seed} #${o.id} 話還沒說完就消失`);
     const seen = new Map();
-    // 逐步取樣：任何人有 door 台詞時，一定是擋門違規者正在擋、而且他是從那扇門下車的人
+    // 逐步取樣：任何人有抱怨台詞時，一定是擋門違規者在他那一側開門時（上車的人最晚可以把話說到關門後 1 s）
     while (!g.state.ending) {
       g.step(0.25);
       for (const p of g.passengers) {
-        if (p.look.say?.set !== 'door') continue;
+        const set = p.look.say?.set;
+        if (set !== 'door' && set !== 'doorBoard' && set !== 'doorNear') continue;
         const b = ps[p.doorSay.blocker];
-        const st = g.state;
-        assert.equal(st.phase, 'dwell');
-        assert.equal(st.doorSide, b.door[0]);
+        const D = arrivalTime(p.doorSay.station), t = g.state.time;
+        assert.ok(t >= D + CONFIG.dwellPhases.openEnd && t < D + CONFIG.dwellDuration + 1, `seed ${seed} t=${t} 不在開門期間`);
+        if (set === 'door') assert.equal(g.state.phase, 'dwell');
+        assert.equal(doorSideOf(p.doorSay.station), b.door[0]);
         assert.equal(b.corrected, false);
-        assert.equal(p.look.say.text, CONFIG.sayLines.door[p.look.say.line]);
+        assert.equal(p.look.say.text, CONFIG.sayLines[set][p.look.say.line]);
         assert.equal(p.look.talking, true);
         const r = seen.get(p.id) || { a: g.state.time, b: g.state.time }; r.b = g.state.time; seen.set(p.id, r);
         checked++;
       }
       if (g.passengers.some((p) => p.look.say?.set === 'yield' && !(p.kind === 'violator' && p.vtype === 'yield'))) assert.fail('只有讓座俠說 yield 台詞');
+      if (g.passengers.some((p) => p.look.say?.set === 'retort' && !(p.kind === 'violator' && p.vtype === 'door'))) assert.fail('只有門神回嗆');
     }
     for (const [id, r] of seen) assert.ok(r.b - r.a >= CONFIG.doorSayDuration - 0.5, `seed ${seed} #${id} 泡泡只出現 ${(r.b - r.a).toFixed(2)} s`);
-    // 打對擋門違規者之後，他之後的守門都沒有人開口
+    // 打對擋門違規者之後，他之後的守門都沒有人開口、他也不再回嗆
     const g2 = createGame({ seed });
     const blocker = g2.plan.passengers.find((p) => p.kind === 'violator' && p.vtype === 'door' && g2.plan.passengers.some((o) => o.doorSay?.blocker === p.id));
     if (!blocker) continue;
@@ -186,12 +197,16 @@ test('擋門時卡住的下車乘客才開口：只在他守門、那扇門有�
     assert.equal(slapAt(g2, blocker.id).correct, true);
     while (!g2.state.ending) {
       g2.step(0.25);
-      for (const p of g2.passengers) if (p.look.say?.set === 'door' && p.doorSay.blocker === blocker.id) assert.fail(`seed ${seed} 擋門的人改正後還有人抱怨`);
+      for (const p of g2.passengers) {
+        if (p.doorSay?.blocker === blocker.id && p.look.say && p.look.say.set !== 'yield') assert.fail(`seed ${seed} 擋門的人改正後還有人抱怨`);
+        if (p.id === blocker.id && p.look.say) assert.fail(`seed ${seed} 改正後還在回嗆`);
+      }
     }
     quiet++;
   }
   assert.ok(checked > 100, `取樣到 ${checked} 次抱怨`);
   assert.ok(quiet > 10);
+  assert.ok(sets.door > 0 && sets.doorBoard > 0, JSON.stringify(sets));
 });
 
 test('對話泡泡可重現：同一種子兩次跑出同一串（誰、哪一句、何時）', () => {

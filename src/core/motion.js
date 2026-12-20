@@ -78,9 +78,9 @@ export function passengerPose(p, t, stepOutActive, cfg = CONFIG, swapActive = ()
     // 最後一段橫移進座位：背對座位退進去（面向走道），不要面壁走到底再轉 180°
     if (w) return { x: w.x, z: w.z, heading: w.last && spot.type === 'seat' ? homeHeading : w.heading, seated: false, walking: true, outside: t < p.enterTime };
   }
-  // 下車（從換位後的站位出發；生成器保證換位在起身下車之前走完）
+  // 下車（從換位後的站位出發；生成器保證換位在起身下車之前走完。門神被打對後從他移過去的位置出發，planRelocation 保證先走到）
   if (p.exitDoor) {
-    const pts = alightPath(p, finalSpot(p, !!swap));
+    const pts = alightPath(p, p.relocate ? p.relocate.to : finalSpot(p, !!swap));
     const n = pts.length;
     const t0 = p.exitTime - pathLength(pts.slice(0, n - 1)) / v; // 剛好在 exitTime 走到門檻
     if (t >= t0) {
@@ -88,6 +88,14 @@ export function passengerPose(p, t, stepOutActive, cfg = CONFIG, swapActive = ()
       if (w) return { x: w.x, z: w.z, heading: w.heading, seated: false, walking: true, outside: t >= p.exitTime };
       return { x: pts[n - 1].x, z: pts[n - 1].z, heading: headingOf(pts[n - 2], pts[n - 1]), seated: false, walking: false, outside: true };
     }
+  }
+  // 門神被打對後離開門口：relocate.at 起沿車內路線走到 relocate.to，之後一直待在那裡（座位就坐下）
+  const rl = p.relocate;
+  if (rl && t >= rl.at) {
+    const to = SPOTS[rl.to];
+    const w = walk(route(home, to), rl.at, t, v);
+    if (w) return { x: w.x, z: w.z, heading: w.last && to.type === 'seat' ? to.heading : w.heading, seated: false, walking: true, outside: false };
+    return { x: to.x, z: to.z, heading: to.heading ?? p.facing, seated: to.type === 'seat', walking: false, outside: false };
   }
   // 擋門角色：開門後退到門外讓出門口，等上下車結束才走回原位（剛好在上車結束 boardEnd 回到原位、關門前進車）
   for (const so of p.stepOuts || []) {

@@ -17,9 +17,8 @@ export function isViolating(p, ctx, cfg = CONFIG) {
       return ctx.time >= p.violationStart;
     case 'door':
       // 他那一側開門（開門後 0.3 s 起到關門）就成立，不論有沒有人上下車；上車站與下車站那次不算。
-      return ctx.phase === 'dwell' && ctx.doorSide === p.door[0]
-        && ctx.stationIndex > p.boardIndex && ctx.stationIndex < p.alightIndex
-        && ctx.dwellT >= cfg.dwellPhases.openEnd;
+      // 另外：一旦有人抱怨過他（第一句抱怨開口那一刻 grudgeFrom 起），到他下車為止都可以打，門關了也算（SPEC §6）。
+      return isDoorBlocking(p, ctx, cfg) || isDoorGrudge(p, ctx);
     case 'yield':
       // 從開始碎念到坐著的人被逼讓座（swapAt）為止；讓座之後他坐下了，違規結束
       return ctx.time >= p.violationStart && ctx.time < p.swapAt;
@@ -28,10 +27,23 @@ export function isViolating(p, ctx, cfg = CONFIG) {
   }
 }
 
+/** 擋門違規者此刻正在他那一側開著的門口守門（排程上的成立區間，p.intervals 與同時違規上限都只算這段）。 */
+export function isDoorBlocking(p, ctx, cfg = CONFIG) {
+  return ctx.phase === 'dwell' && ctx.doorSide === p.door[0]
+    && ctx.stationIndex > p.boardIndex && ctx.stationIndex < p.alightIndex
+    && ctx.dwellT >= cfg.dwellPhases.openEnd;
+}
+
+/** 擋門違規者被抱怨過之後（含門關上之後）的可打期間：第一句抱怨開口起到下車。呼叫端負責 corrected／在車上的判斷。 */
+export const isDoorGrudge = (p, ctx) => p.grudgeFrom != null && ctx.time >= p.grudgeFrom;
+
 /**
  * 這一次違規成立的起算時刻（眼明手快加分用）。
  * 背包：轉成橘燈那一刻，或上車時已是橘燈則為進入車廂那一刻。
- * 短劇／口香糖／讓座俠：violationStart（開局違規者為 0；讓座俠是開始碎念那一刻）。擋門：該次開門後 0.3 s。
+ * 短劇／吃鹹酥雞（gum）／讓座俠：violationStart（開局違規者為 0；讓座俠是開始碎念那一刻）。
+ * 擋門：正在守門（門開著）時是該次開門後 0.3 s（之後每次守門都重新起算，跟加入回嗆之前一樣）；
+ * 門關著、只因被抱怨過而可打時，取這段可打期間最早的違規起點＝第一句抱怨那次開門後 0.3 s（grudgeSince），
+ * 抱怨最快也在開門 0.45 s 後、門開 5 s，所以門關著打到他一定超過 2 s，不會有眼明手快。
  */
 export function violationSince(p, ctx, cfg = CONFIG) {
   switch (p.vtype) {
@@ -39,7 +51,7 @@ export function violationSince(p, ctx, cfg = CONFIG) {
     case 'drama':
     case 'gum':
     case 'yield': return p.violationStart;
-    case 'door': return ctx.dwellStart + cfg.dwellPhases.openEnd;
+    case 'door': return isDoorBlocking(p, ctx, cfg) ? ctx.dwellStart + cfg.dwellPhases.openEnd : p.grudgeSince;
     default: return null;
   }
 }

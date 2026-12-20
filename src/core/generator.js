@@ -4,7 +4,7 @@
 import { CONFIG, VTYPES, BASE_VTYPES } from './config.js';
 import { createRng } from './rng.js';
 import { LAST_STATION } from './stations.js';
-import { SPOTS, HALF_WIDTH, PLATFORM_X, LANE_OFFSET, doorId, route } from './layout.js';
+import { SPOTS, HALF_WIDTH, PLATFORM_X, LANE_OFFSET, DOOR_Z, doorId, route, sideSign } from './layout.js';
 import { simulateFlow } from './crowd.js';
 import { arrivalTime, departTime, totalDuration, doorSideOf, phaseAt, q } from './schedule.js';
 import { boardPath, alightPath, swapPath, asidePath, pointAt, pathLength, finalSpot } from './motion.js';
@@ -227,7 +227,7 @@ function assignRoles(plan, rng, cfg) {
   }
   if (got < want.backpack) return false;
 
-  // 口香糖、短劇：上車後第 1–3 段之內開始違規
+  // 吃鹹酥雞（gum）、短劇：上車後第 1–3 段之內開始違規
   for (const vtype of ['gum', 'drama']) {
     got = ps.filter((p) => taken.has(p.id) && p.vtype === vtype).length; // 開局違規者已算進短劇配額
     for (const p of rng.shuffle(ps)) {
@@ -315,6 +315,32 @@ export const leavesAt = (p, spotId, cfg = CONFIG) => {
   if (!p.exitDoor) return Infinity;
   return p.exitTime - pathLength(alightPath(p, spotId).slice(0, -1)) / cfg.walkSpeed;
 };
+
+/**
+ * 門神被打對後離開門口（SPEC §6）：at 起從門中線走到附近空著的位置，一直待到下車，再從那裡下車。
+ * 確定性、不用亂數（不影響任何排程）：依車內路線長度（route）挑最近的；優先 seatRange 公尺內的一般座位（不坐優先席），
+ * 沒有就挑最近的走道站位，再沒有就最近的任一座位。「空著」＝從 at 到他下車（exitTime）為止，沒有任何人（含之後才上車的人、
+ * 讓座換位前後兩個位置、這局已經被移走的其他門神 taken）占用那個站位；占用期間保守地取 listFrom（上車者出現在月台上）到 exitTime。
+ * 走到位後至少還要留 1 s 才起身下車（從新位置下車的路線較長，起身會早一點）；來不及（例如在他下車那站被打）就回傳 null，留在原地。
+ * @param taken [{ spot, from, to }] 這局已經保留的位置
+ * @returns { at, to, arrive } 或 null
+ */
+export function planRelocation(plan, p, at, cfg = CONFIG, taken = []) {
+  const v = cfg.walkSpeed, from = SPOTS[p.spot], until = p.exitTime;
+  const busy = (id) => taken.some((u) => u.spot === id && u.from < until && at < u.to)
+    || plan.passengers.some((o) => o !== p && (o.spot === id || o.swap?.to === id) && (o.listFrom ?? 0) < until && at < o.exitTime);
+  const cands = [];
+  for (const s of SPOTS) {
+    if (!(s.type === 'aisle' || (s.type === 'seat' && !isPriority(s, cfg)))) continue;
+    const len = pathLength(route(from, s)), arrive = q(at + len / v);
+    if (arrive + 1 > leavesAt(p, s.id, cfg) || busy(s.id)) continue;
+    cands.push({ s, len, arrive });
+  }
+  const best = (list) => list.reduce((a, b) => (!a || b.len < a.len - 1e-9 ? b : a), null);
+  const pick = best(cands.filter((c) => c.s.type === 'seat' && c.len <= cfg.relocateSeatRange))
+    || best(cands.filter((c) => c.s.type === 'aisle')) || best(cands);
+  return pick ? { at, to: pick.s.id, arrive: pick.arrive } : null;
+}
 
 /** 站位占用表：spotId → [{ who, from, to }]（站索引半開區間，與 assignRoles 的 overlaps 相同語意）。 */
 function spotTable(ps) {
@@ -456,23 +482,67 @@ function assignYield(plan, seed, cfg) {
 }
 
 /**
- * 擋門時卡住的下車乘客開口（確定性，不用亂數）：擋門違規者每次守門，從那扇門下車、最晚穿門的 doorSayMax 位
- * （等最久的人）各說一句，開門後 0.45 s 起、相隔 0.6 s，至少說 doorSayDuration 秒、到穿過門後 0.8 s。
- * 擋門違規者在那之前被打對（改正）就不說，由 game 判斷。
+ * 擋門抱怨與門神回嗆（確定性，不用亂數；在計畫定案後才排，不影響任何排程）：
+ * 1. 下車乘客（原本的規則，不變）：擋門違規者每次守門，從那扇門下車、最晚穿門的 doorSayMax 位（等最久的人）各說一句，
+ *    開門後 0.45 s 起、相隔 0.6 s，至少說 doorSayDuration 秒、到穿過門後 0.8 s。
+ * 2. 那次開門那扇門沒有人下車：改由月台上從那扇門上車、排最前面的 doorSayMax 位開口（上車的人開門 2.5 s 才出現在月台上，
+ *    所以從 2.6 s 起、相隔 0.6 s）。
+ * 3. 整趟都沒人經過那扇門（上兩條都沒有）：他守門時（從第一次起），由車上離那扇門最近、已就位、還會再坐至少一站的一般乘客開口
+ *    （一般乘客都已經有台詞時才找干擾者）。三輪依序排完，後面的不會蓋掉前面的。
+ * 每句抱怨開口後 retortDelay（0.6–0.9 s，依 id／站／順位確定性地取）門神回嗆「乾你屁事」，顯示 retortDuration 秒。
+ * 擋門違規者身上記：complaints（每句抱怨的 t0，排序）、grudgeFrom（第一句抱怨的 t0，之後到下車都可以打，見 rules.isViolating）、
+ * grudgeSince（第一句抱怨那次開門的違規起點：開門後 0.3 s）、retorts（[{ t0, t1, to }]，to = 抱怨的人）。
+ * 擋門違規者在那之前被打對（改正）就不說、也不回嗆，由 game 判斷。
  */
 function assignDoorSpeech(plan, cfg) {
-  const ps = plan.passengers, nLines = cfg.sayLines.door.length;
+  const ps = plan.passengers, L = cfg.sayLines, [r0, r1] = cfg.retortDelay;
+  const say = (o, p, k, set, i, t0, tEnd) => {
+    o.doorSay = { blocker: p.id, station: k, set, line: (k + i + p.id) % L[set].length, t0, t1: q(Math.max(tEnd, t0 + cfg.doorSayDuration)) };
+    o.listUntil = Math.max(o.listUntil, o.doorSay.t1); // 下車後在月台上把話說完（說完才從 passengers 移除）
+  };
+  const blockers = ps.filter((p) => p.kind === 'violator' && p.vtype === 'door');
+  // 第一輪：所有門神的下車乘客抱怨（原規則，先排完，後面的備援不會蓋掉、也不會被蓋掉）
+  for (const p of blockers) for (const k of doorOpenDwells(p, p.door)) {
+    const D = arrivalTime(k, cfg);
+    const stuck = ps.filter((o) => o.alightIndex === k && o.exitDoor === p.door).sort((a, b) => a.exitTime - b.exitTime).slice(-cfg.doorSayMax);
+    stuck.forEach((o, i) => { const t0 = q(D + cfg.dwellPhases.openEnd + 0.15 + 0.6 * i); say(o, p, k, 'door', i, t0, o.exitTime + 0.8); });
+  }
+  // 第二輪：那次開門那扇門沒人下車 → 月台上排最前面的上車者
+  for (const p of blockers) for (const k of doorOpenDwells(p, p.door)) {
+    if (ps.some((o) => o.alightIndex === k && o.exitDoor === p.door)) continue;
+    const D = arrivalTime(k, cfg);
+    const waiting = ps.filter((o) => o.boardIndex === k && o.enterDoor === p.door && !o.doorSay).sort((a, b) => a.enterTime - b.enterTime).slice(0, cfg.doorSayMax);
+    waiting.forEach((o, i) => say(o, p, k, 'doorBoard', i, q(D + cfg.dwellPhases.alightEnd + 0.1 + 0.6 * i), 0));
+  }
+  // 第三輪：整趟還是沒人抱怨 → 他守門時（從第一次起）車上離那扇門最近、已就位的乘客：先找一般乘客，沒有才找干擾者
+  for (const p of blockers) {
+    if (ps.some((o) => o.doorSay?.blocker === p.id)) continue;
+    const dz = DOOR_Z[Number(p.door[1])], dx = sideSign(p.door[0]) * HALF_WIDTH;
+    find: for (const k of doorOpenDwells(p, p.door)) {
+      const D = arrivalTime(k, cfg), t0 = q(D + cfg.dwellPhases.openEnd + 0.6);
+      for (const kind of ['normal', 'decoy']) {
+        let best = null, bestD = Infinity;
+        for (const o of ps) {
+          if (o === p || o.kind !== kind || o.doorSay || o.swap || o.yieldBy != null || o.elder) continue;
+          if (!(o.enterTime < D && settledAt(o, cfg) <= D && o.alightIndex > k)) continue;
+          const s = SPOTS[o.spot], d = Math.hypot(s.x - dx, s.z - dz);
+          if (d < bestD - 1e-9) { best = o; bestD = d; }
+        }
+        if (best) { say(best, p, k, 'doorNear', 0, t0, 0); break find; }
+      }
+    }
+  }
+  // 門神：抱怨時刻 → 可打起點與回嗆
   for (const p of ps) {
     if (p.kind !== 'violator' || p.vtype !== 'door') continue;
-    for (const k of doorOpenDwells(p, p.door)) {
-      const D = arrivalTime(k, cfg);
-      const stuck = ps.filter((o) => o.alightIndex === k && o.exitDoor === p.door).sort((a, b) => a.exitTime - b.exitTime).slice(-cfg.doorSayMax);
-      stuck.forEach((o, i) => {
-        const t0 = q(D + cfg.dwellPhases.openEnd + 0.15 + 0.6 * i);
-        o.doorSay = { blocker: p.id, station: k, line: (k + i + p.id) % nLines, t0, t1: q(Math.max(o.exitTime + 0.8, t0 + cfg.doorSayDuration)) };
-        o.listUntil = Math.max(o.listUntil, o.doorSay.t1); // 下車後在月台上把話說完（說完才從 passengers 移除）
-      });
-    }
+    const by = ps.filter((o) => o.doorSay?.blocker === p.id).sort((a, b) => a.doorSay.t0 - b.doorSay.t0 || a.id - b.id);
+    p.complaints = by.map((o) => o.doorSay.t0);
+    p.grudgeFrom = by.length ? by[0].doorSay.t0 : null;
+    p.grudgeSince = by.length ? q(arrivalTime(by[0].doorSay.station, cfg) + cfg.dwellPhases.openEnd) : null;
+    p.retorts = by.map((o, i) => {
+      const t0 = q(o.doorSay.t0 + r0 + (r1 - r0) * (((p.id * 7 + o.doorSay.station * 3 + i) % 4) / 3));
+      return { t0, t1: q(t0 + cfg.retortDuration), to: o.id };
+    });
   }
 }
 
@@ -561,6 +631,7 @@ export function generatePlan(seed, cfg = CONFIG) {
         kind: 'normal', vtype: null, door: null, bag: null,
         violationStart: null, behaviorStart: null, stepOuts: [], intervals: [], opener: false, enterLane: 0, exitLane: 0,
         swap: null, swapAt: null, yieldVictim: null, yieldBy: null, elder: false, doorSay: null,
+        complaints: null, grudgeFrom: null, grudgeSince: null, retorts: null,
         facing: rng.range(0, Math.PI * 2),
         usesPhone: rng.chance(cfg.phoneChance),
       })),

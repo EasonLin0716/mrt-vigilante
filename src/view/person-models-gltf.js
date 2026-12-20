@@ -6,7 +6,7 @@
 // 動作全部程序化（素材沒有坐姿；站、走、坐、滑手機、轉頭、被打都在這裡擺），沿用舊人偶的關節角度慣例：
 //   每個部位有一個「舊人偶座標系」的累積旋轉 C（Babylon 歐拉角，0＝手臂下垂、站直），骨頭姿勢 W = mirror(C) · H · W0，
 //   W0 是素材靜止姿勢（T-pose）在 glTF 場景空間的旋轉，H 把 T-pose 的手臂轉成下垂。glTF 場景空間與舊座標系只差 x 鏡像。
-//   手上拿東西或手勢（滑手機、交叉手臂、說話手勢、拿衛生紙、抓背包肩帶）不用歐拉角：HOLD 指定手機中心或手腕位置與手的朝向，solveHold 以兩骨 IK 直接算出上臂、前臂、手的 C。
+//   手上拿東西或手勢（滑手機、抱胸、說話手勢、吃鹹酥雞、抓背包肩帶）不用歐拉角：HOLD 指定手機中心或手腕位置與手的朝向，solveHold 以兩骨 IK 直接算出上臂、前臂、手的 C。
 //   手指沒有骨頭：打包時已烘成放鬆微握（tools/build-people.mjs gripPose），手機以 GRIP 偏移放進掌心。
 // heading 為 Babylon rotation.y：0 面向 +z，π/2 面向 +x。拾取用每人一個隱形方塊（不對蒙皮 mesh 拾取）。
 
@@ -40,6 +40,8 @@ const JOINTS = ['Root', 'Hips', 'Abdomen', 'Torso', 'Chest', 'Neck', 'Head',
   'Shoulder.L', 'UpperArm.L', 'LowerArm.L', 'Hand.L', 'Shoulder.R', 'UpperArm.R', 'LowerArm.R', 'Hand.R',
   'UpperLeg.L', 'LowerLeg.L', 'Foot.L', 'UpperLeg.R', 'LowerLeg.R', 'Foot.R'];
 
+const SNACK_AT = { x: -.05, y: -.33, z: .27, ys: -.22, zs: .33 }; // 紙袋底部在胸口骨頭座標（+x 右、+y 上、+z 前；站著／坐著）
+const EAT_CYCLE = 3.6; // 一口鹹酥雞的循環秒數
 const PHONE_KEY = { quiet: 1, buds: 2, loud: 3 }, BAG_KEY = { back: 1, front: 2, hand: 3 };
 const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
 const ease = (dt, rate) => 1 - Math.exp(-rate * dt), mix = (a, b, t) => a + (b - a) * t;
@@ -96,8 +98,22 @@ const ACCESSORIES = {
   phone: () => sculptor().block(-.036, .036, -.075, .075, -.006, .006, '#151516'),
   earbud: () => sculptor().ball(0, 0, 0, .011, .016, .011, '#f7f7f7', 6).stack([[-.035, .004], [0, .005]], '#f7f7f7', 5),
   tissue: () => sculptor().ball(0, 0, 0, .035, .03, .03, '#fafafa', 6),
-  gumPack: () => sculptor().block(-.035, .035, -.012, .012, -.02, .02, '#38b26b'),
+  // 鹹酥雞紙袋（bag 底在 y 0、開口在 y .17）：白紙袋、紅色印字帶、油漬，開口冒出金黃的炸物和一片九層塔
+  snack: () => snackBag(sculptor())
+    .ball(-.025, .18, .005, .03, .026, .026, '#c97a24', 6).ball(.022, .185, -.008, .028, .024, .024, '#dc9534', 6)
+    .ball(.0, .195, .012, .026, .022, .022, '#b8661e', 6).ball(.03, .175, .018, .022, .02, .02, '#e0a040', 6)
+    .ball(-.03, .19, -.015, .018, .006, .014, '#3f8f3a', 5),
+  // 折好封口的紙袋：開口往下折一折（不露炸物）
+  snackClosed: () => snackBag(sculptor()).block(-.058, .058, .155, .185, -.022, .022, '#e9e1cf').block(-.058, .058, .165, .175, -.024, .024, '#c62a2a'),
+  // 竹籤（沿 -y，手指方向），尖端插一塊鹹酥雞
+  skewer: () => sculptor().block(-.0025, .0025, -.15, 0, -.0025, .0025, '#d8c088').ball(0, -.14, 0, .02, .018, .018, '#cf8428', 6),
 };
+function snackBag(s) {
+  return s.block(-.06, .06, 0, .17, -.035, .035, '#f4efe2')
+    .block(-.0605, .0605, .1, .125, -.0355, .0355, '#c62a2a') // 紅色印字帶
+    .ball(-.025, .06, .036, .016, .012, .002, '#d4ab68', 6).ball(.03, .035, .036, .012, .01, .002, '#d9b373', 6).ball(.012, .14, .036, .01, .008, .002, '#d4ab68', 6)
+    .ball(.032, .075, -.036, .014, .011, .002, '#d4ab68', 6);
+}
 // Mouth (the models have none): a thin dark patch draped onto each body's face, see mouthFor. Head-holder units.
 // y: centre height (between the chin ~-.01 and the nose underside ~.05); w, h: half width and closed half height (a slit);
 // lift: gap above the face; open: extra half height per unit of jaw (scales the patch vertically along the face).
@@ -115,7 +131,6 @@ function buildStudio(B, scene) {
   const screenVideo = unlit('screen video', '#ffb3e0'), screenDim = unlit('screen dim', '#7fb2d9');
   // the mouth patch hugs a faceted face: pull it forward in depth, and draw both sides (the head holder mirrors x)
   const mouth = unlit('mouth', '#2e1719'); mouth.zOffset = -2; mouth.backFaceCulling = false;
-  const bubbleMat = new B.StandardMaterial('bubble', scene); bubbleMat.diffuseColor = B.Color3.FromHexString('#ff8fc0'); bubbleMat.emissiveColor = B.Color3.FromHexString('#ff6fae').scale(.45); bubbleMat.specularColor.set(.4, .4, .4); bubbleMat.alpha = .9;
   const sprite = (name, w, h, draw) => {
     const tex = new B.DynamicTexture(name, { width: 256, height: 256 }, scene, true); tex.hasAlpha = true;
     const c = tex.getContext(); c.clearRect(0, 0, 256, 256); draw(c); tex.update();
@@ -129,12 +144,19 @@ function buildStudio(B, scene) {
     what: sprite('what', .14, .14, c => { c.fillStyle = '#fff'; c.strokeStyle = '#222'; c.lineWidth = 14; c.font = font; c.textAlign = 'center'; c.textBaseline = 'middle'; c.strokeText('？', 128, 136); c.fillText('？', 128, 136); }),
     star: sprite('star', .09, .09, c => { c.fillStyle = '#ffe14a'; c.strokeStyle = '#a77b00'; c.lineWidth = 8; c.beginPath(); for (let i = 0; i < 10; i++) { const r = i % 2 ? 50 : 118, a = -Math.PI / 2 + i * Math.PI / 5; c.lineTo(128 + Math.cos(a) * r, 128 + Math.sin(a) * r); } c.closePath(); c.fill(); c.stroke(); }),
     hand: sprite('handprint', .1, .1, c => { c.fillStyle = 'rgba(220,30,40,.75)'; c.beginPath(); c.ellipse(128, 160, 62, 70, 0, 0, Math.PI * 2); c.fill(); for (const [x, a] of [[64, -.35], [100, -.12], [140, .05], [178, .25]]) { c.save(); c.translate(x, 100); c.rotate(a); c.beginPath(); c.ellipse(0, -40, 18, 52, 0, 0, Math.PI * 2); c.fill(); c.restore(); } c.beginPath(); c.ellipse(214, 170, 18, 44, -.9, 0, Math.PI * 2); c.fill(); }),
+    // 鹹酥雞的香味：三條漫畫風的波浪線（白芯、暖灰描邊，淺色車廂裡也看得到）；每位吃的人兩個 instance 輪流往上飄
+    steam: sprite('snack steam', .22, .32, c => {
+      c.lineCap = 'round';
+      for (const [w, col] of [[22, 'rgba(120,90,60,.55)'], [11, 'rgba(255,250,240,.98)']]) {
+        c.lineWidth = w; c.strokeStyle = col;
+        for (const x0 of [70, 128, 186]) { c.beginPath(); for (let y = 236; y >= 24; y -= 4) { const x = x0 + 16 * Math.sin((236 - y) / 34 + x0); y === 236 ? c.moveTo(x, y) : c.lineTo(x, y); } c.stroke(); }
+      }
+    }),
     glow: sprite('screen glow', .34, .34, c => { const g = c.createRadialGradient(128, 128, 4, 128, 128, 126); g.addColorStop(0, 'rgba(255,190,235,.95)'); g.addColorStop(.35, 'rgba(200,140,255,.45)'); g.addColorStop(1, 'rgba(120,80,255,0)'); c.fillStyle = g; c.fillRect(0, 0, 256, 256); }),
   };
   sources.hand.material.zOffset = -2; // draped on a faceted cheek
-  const bubble = B.MeshBuilder.CreateSphere('gum bubble', { diameter: 1, segments: 8 }, scene); bubble.material = bubbleMat; bubble.isVisible = false; bubble.isPickable = false;
   const screenGeo = (name, m) => { const p = B.MeshBuilder.CreatePlane(name, { width: .062, height: .132 }, scene); p.material = m; p.isVisible = false; p.isPickable = false; return p; };
-  sources.screenVideo = screenGeo('screen video', screenVideo); sources.screenDim = screenGeo('screen dim', screenDim); sources.bubble = bubble;
+  sources.screenVideo = screenGeo('screen video', screenVideo); sources.screenDim = screenGeo('screen dim', screenDim);
   for (const [k, f] of Object.entries(ACCESSORIES)) { const m = f().mesh(B, scene, 'acc ' + k, material); m.isVisible = false; sources[k] = m; }
   const proxy = B.MeshBuilder.CreateBox('pick proxy', { size: 1 }, scene); proxy.isVisible = false; proxy.isPickable = false;
   sources.proxy = proxy;
@@ -339,13 +361,16 @@ export function createPeople(B, scene) {
     r.buds = [-1, 1].map(k => inst2(S.earbud, 'earbud', r.head, k * .079, .085, .02));
     const mouth = mouthFor(body, r);
     r.mouth = inst2(mouth.mesh, 'mouth', r.head, mouth.at.x, mouth.at.y, mouth.at.z); r.mouth.rotation.x = mouth.tilt;
-    r.bubble = inst2(S.bubble, 'bubble', r.head, 0, mouth.at.y, mouth.at.z);
     r.dots = inst2(S.dots, 'dots', root, 0, 1.96, 0); r.dots.billboardMode = B.Mesh.BILLBOARDMODE_ALL;
     r.what = inst2(S.what, 'what', r.head, .14, .3, 0); r.what.billboardMode = B.Mesh.BILLBOARDMODE_ALL;
     r.stars = [0, 1, 2].map(() => { const m = inst2(S.star, 'star', r.head, 0, .32, 0); m.billboardMode = B.Mesh.BILLBOARDMODE_ALL; return m; });
     r.hand = inst2(handprintFor(body, r), 'handprint', r.head); // draped on the right cheek (+x)
     r.tissue = inst2(S.tissue, 'tissue', r.handR, -.035, -.085, .015); // in the right palm (palm -x here)
-    r.gum = inst2(S.gumPack, 'gum pack', r.handR, 0, -.07, .03);
+    // 鹹酥雞：開著的紙袋托在左手掌上（掌心 +x → 袋口朝掌心方向）；封好的紙袋另外一個 instance（拎著／收起來）；竹籤夾在右手指間
+    r.snack = inst2(S.snack, 'snack', r.chest, SNACK_AT.x, SNACK_AT.y, SNACK_AT.z); // 直立在肚子前（掛在胸口骨頭上，袋口永遠朝上），左手在下面托著
+    r.snackClosed = inst2(S.snackClosed, 'snack closed', r.handL, 0, -.27, 0);
+    r.skewer = inst2(S.skewer, 'skewer', r.handR, -.03, -.06, .025); r.skewer.rotation.x = -.35;
+    r.steam = [0, 1].map(() => { const m = inst2(S.steam, 'steam', r.snack, 0, .3, 0); m.billboardMode = B.Mesh.BILLBOARDMODE_ALL; return m; });
     r.proxy = S.proxy.createInstance('pick'); r.proxy.parent = root; r.proxy.isVisible = false; // Babylon warns but it does hide the instance
     r.proxy.isPickable = true; r.proxy.metadata = { person: r };
     // the bind-pose box misses seated knees and raised arms; one generous box per person keeps culling right.
@@ -394,13 +419,19 @@ export function createPeople(B, scene) {
     mouth: { wrist: [.085, .12, .175], palm: [-.25, 0, -1], fingers: [-1, .45, 0], pole: [.6, -1, -.1] }, // tissue over the mouth (MOUTH.y)
     tapPhone: { wrist: [-.06, -.04, .27], palm: [-.2, -1, 0], fingers: [-.5, 0, 1], pole: [.6, -1, -.3] }, // over the other hand's phone
     // wrist: wrist position; palm: palm normal; fingers: finger direction (made ⟂ palm); pole: where the elbow points
-    // arms crossed, each hand on the front of the other upper arm (the left forearm in front, the right one under it)
-    crossL: { wrist: [-.02, -.12, .13], palm: [-.35, 0, -1], fingers: [-1, -.5, 0], pole: [.7, -1, 0] },
-    crossR: { wrist: [-.01, -.16, .1], palm: [-.5, 0, -1], fingers: [-1, -.6, 0], pole: [.7, -1, 0] },
+    // 抱胸：兩條前臂水平疊在胸前（左前臂在外、右前臂在內稍低），手掌塞進對側上臂下面、手指往對側後方
+    crossL: { wrist: [-.12, -.145, .21], palm: [-.8, 0, -.6], fingers: [-.3, -.1, -1], pole: [.8, -.8, -.1] },
+    crossR: { wrist: [-.11, -.185, .165], palm: [-.8, .2, -.5], fingers: [-.3, 0, -1], pole: [.8, -.8, -.1] },
+    // 吃鹹酥雞：左手掌心朝上托著紙袋在肚子前；右手拿竹籤在袋口（pick）、送到嘴邊（bite）、拿著嚼（rest）之間循環，pose() 內插到 bite
+    snackL: { wrist: [.0, -.31, .25], palm: [.05, 1, .1], fingers: [-.45, 0, 1], pole: [.6, -1, -.3] },
+    snackSeatL: { wrist: [.02, -.19, .33], palm: [.05, 1, .1], fingers: [-.45, 0, 1], pole: [.6, -1, -.3] },
+    pick: { wrist: [-.03, -.14, .33], palm: [-1, .1, .1], fingers: [-.3, -1, .1], pole: [.6, -1, -.3] },
+    bite: { wrist: [.04, .03, .29], palm: [-1, .2, -.1], fingers: [-.35, .75, -.55], pole: [.6, -1, -.2] },
+    chewRest: { wrist: [.09, -.2, .25], palm: [-.6, .5, 0], fingers: [-.1, .2, 1], pole: [.6, -1, -.3] },
+    eat: { wrist: [0, 0, 0], palm: [0, 0, 0], fingers: [0, 0, 0], pole: [.6, -1, -.25] }, // 每幀由上面三個內插
     // talking: the right hand loose in front of the waist, palm half up and turned in; pose() animates wrist/palm/fingers in place
     talk: { wrist: [.05, -.28, .22], palm: [-.5, .8, .1], fingers: [.15, .1, 1], pole: [.55, -1, -.35] },
     strap: { wrist: [.13, .05, .17], palm: [-.15, -1, -.1], fingers: [0, -.1, -1], pole: [.5, -1, .3] }, // hand over the shoulder on the backpack strap
-    gumPack: { wrist: [-.03, -.22, .26], palm: [-.3, 1, 0], fingers: [-.5, 0, 1], pole: [.5, -1, -.3] }, // a gum pack held up in front
     // 讓座俠：右手伸向前下方、指著坐在優先席的人（pose() 讓它一下一下地戳）；左手握拳叉在腰後
     point: { wrist: [.06, -.1, .46], palm: [-.2, -1, .1], fingers: [-.15, -.35, 1], pole: [.6, -1, -.2] },
     backFist: { wrist: [.16, -.42, -.12], palm: [-1, 0, .2], fingers: [0, -1, 0], pole: [.4, -.4, -1] },
@@ -545,11 +576,20 @@ export function createPeople(B, scene) {
     // 被讓座俠碎念的人：低頭滑手機、把頭轉開裝沒聽到
     if (look.nagged) { headYaw += .3 * Math.sign(Math.sin(r.seed) || 1); headPitch += .1; }
 
-    // door blocker: arms crossed, feet apart
-    if (look.blockingDoor && !seated) {
+    // 門神：抱胸、雙腳張開、挺胸抬下巴（守門時、以及被抱怨過之後一直這樣）
+    if ((look.blockingDoor || look.crossArms) && !seated && !(w > .3)) {
       P.ik.L = HOLD.crossL; P.ik.R = HOLD.crossR;
-      for (const s of ['L', 'R']) set(P.leg[s], 0, 0, (s === 'L' ? -1 : 1) * .1);
-      set(P.torso, .015 * breath - .05, 0, 0); headPitch = -.06;
+      for (const s of ['L', 'R']) set(P.leg[s], 0, 0, (s === 'L' ? -1 : 1) * .13);
+      set(P.torso, .015 * breath - .09, 0, 0); headPitch = -.16; headYaw += .1 * Math.sin(t * .5 + r.seed);
+    }
+    // 回嗆「乾你屁事」：頭一甩轉向抱怨的人、下巴往前頂一下，之後一直瞪著他
+    const say = look.say;
+    if (say && say.set === 'retort') {
+      if (r.retortKey !== say.t0) { r.retortKey = say.t0; r.retortT = 0; }
+      r.retortT += dt;
+      const k = r.retortT, jerk = k < .12 ? k / .12 : Math.exp(-(k - .12) * 5);
+      if (say.to) { const want = wrap(Math.atan2(say.to.x - p.pos.x, say.to.z - p.pos.z) - r.yaw); headYaw = mix(headYaw, clamp(want, -1.1, 1.1), Math.min(1, k / .12)); }
+      headPitch -= .22 * jerk; P.torso.x += .1 * jerk;
     }
 
     // phone in the left hand, held up in front of the face
@@ -557,7 +597,7 @@ export function createPeople(B, scene) {
     show(r.phone, !!phone); show(r.screenVideo, phone === 'loud' || phone === 'buds'); show(r.screenDim, phone === 'quiet');
     show(r.glow, phone === 'loud');
     if (phone === 'loud') r.glow.scaling.setAll(.85 + .25 * Math.abs(Math.sin(t * 5.3) * Math.sin(t * 2.1 + r.seed)));
-    if (phone) { P.ik.L = look.bag === 'front' ? HOLD.overBag : phone === 'loud' ? HOLD.loud : seated ? HOLD.phoneSeated : HOLD.phone; headPitch = P.ik.L.tilt; }
+    if (phone && !look.snack) { P.ik.L = look.bag === 'front' ? HOLD.overBag : phone === 'loud' ? HOLD.loud : seated ? HOLD.phoneSeated : HOLD.phone; headPitch = P.ik.L.tilt; }
     for (const bud of r.buds) show(bud, phone === 'buds' || look.buds === true);
 
     // backpack: back, front, or hanging from the right hand
@@ -574,13 +614,51 @@ export function createPeople(B, scene) {
       else { setParent(r.bag, r.chest); r.bag.position.set(0, -.55, .32); r.bag.rotation.set(0, 0, 0); }
     }
 
-    // mouth: chewing is regular; talking is irregular with hand gestures (no jaw bone: the mouth patch opens and the head bobs)
-    const bubbleCycle = (t + r.seed) % 6;
-    let bubble = 0, slide = 0, pucker = 0;
-    if (look.chewing) {
+    // 吃鹹酥雞：左手托著開口紙袋，右手用竹籤一塊一塊送進嘴裡（EAT_CYCLE 秒一口），咬下去之後嚼；紙袋冒香味線
+    // 拎著（合法：干擾者、還沒打開、被打對後收好）：封好的紙袋掛在左手（坐著時放在腿上）
+    // correction: a short scripted gesture, then the look fields from core take over (detected here: the snack fold needs it)
+    if (p.corrected && !r.wasCorrected) { r.fixT = 0; r.fixKind = p.vtype || (look.snack ? 'gum' : 'backpack'); }
+    r.wasCorrected = !!p.corrected;
+    const snack = look.snack || null, folding = r.fixT >= 0 && r.fixKind === 'gum';
+    const eating = snack === 'eat' || (folding && r.fixT < .9);
+    let slide = 0, pucker = 0, chewing = false;
+    if (eating) {
+      P.ik.L = seated ? HOLD.snackSeatL : HOLD.snackL;
+      r.snack.position.set(SNACK_AT.x, seated ? SNACK_AT.ys : SNACK_AT.y, seated ? SNACK_AT.zs : SNACK_AT.z);
+      const c = (t + r.seed) % EAT_CYCLE, e = HOLD.eat; // 0–.7 夾、.7–1.2 送到嘴邊、1.2–1.6 咬、1.6–2.2 放下、之後拿著嚼
+      let a, b, f;
+      if (c < .7) { a = HOLD.chewRest; b = HOLD.pick; f = Math.min(1, c / .35); }
+      else if (c < 1.2) { a = HOLD.pick; b = HOLD.bite; f = (c - .7) / .5; }
+      else if (c < 1.6) { a = HOLD.bite; b = HOLD.bite; f = 0; }
+      else if (c < 2.2) { a = HOLD.bite; b = HOLD.chewRest; f = (c - 1.6) / .6; }
+      else { a = HOLD.chewRest; b = HOLD.chewRest; f = 0; }
+      if (folding) { a = HOLD.pick; b = HOLD.pick; f = 0; } // 折袋子：右手在袋口
+      f = f * f * (3 - 2 * f);
+      for (const k of ['wrist', 'palm', 'fingers']) for (let i = 0; i < 3; i++) e[k][i] = mix(a[k][i], b[k][i], f);
+      P.ik.R = e; if (seated) P.ikDrop.R = -.08; // 坐著時軀幹往後靠，右手的位置抬高一點，竹籤不會垂到膝蓋
+      const atMouth = c >= 1.1 && c < 1.7 && !folding;
+      headPitch += atMouth ? -.05 : c < .8 ? .28 : .1; // 低頭看袋子挑一塊，送到嘴邊時抬頭
+      chewing = !folding && c >= 1.4;
+      if (atMouth) jaw = .16;
+    }
+    show(r.snack, eating && !(folding && r.fixT > .45)); show(r.skewer, eating && !(folding && r.fixT > .6));
+    const steamOn = snack === 'eat' && !folding;
+    // 香味線隨鏡頭距離縮放：近看（打巴掌的距離）縮小不擋臉，4–6 m 放大到看得出來
+    const steamK = Math.min(1.6, Math.max(.5, .5 + .25 * ((r.camD ?? 3) - 1)));
+    for (let i = 0; i < r.steam.length; i++) {
+      const m = r.steam[i]; show(m, steamOn);
+      if (steamOn) { const f = ((t * .6 + i * .5 + r.seed) % 1); m.position.set(-.13 + .04 * Math.sin(t * 2 + i * 3), .25 + .8 * f, 0); m.scaling.setAll(Math.min(1, 4 * Math.sin(Math.PI * f)) * (.85 + .45 * f) * steamK); }
+    }
+    const closed = (snack === 'carry' && !eating) || (folding && r.fixT > .45);
+    show(r.snackClosed, closed);
+    if (closed) {
+      if (folding && r.fixT < .9) { setParent(r.snackClosed, r.chest); r.snackClosed.position.copyFrom(r.snack.position); r.snackClosed.rotation.set(0, 0, 0); }
+      else if (seated) { setParent(r.snackClosed, r.chest); r.snackClosed.position.set(-.12, -.52, .3); r.snackClosed.rotation.set(0, 0, 0); }
+      else { setParent(r.snackClosed, r.handL); r.snackClosed.position.set(.01, -.27, 0); r.snackClosed.rotation.set(0, 0, 0); }
+    }
+    if (chewing) {
       const c = t * Math.PI * 2 * 1.5, bite = .5 + .5 * Math.sin(c);
       jaw = .02 + .1 * bite; slide = .0028 * Math.cos(c); pucker = .12 * (1 - bite); // the jaw grinds sideways as it closes
-      if (bubbleCycle > 4.4) { const k = (bubbleCycle - 4.4) / 1.6; bubble = k < .9 ? .02 + .1 * k : 0; jaw = .1; slide = 0; pucker = .45; }
       headPitch += (jaw - .07) * 1.2; headRoll += .05 * Math.sin(c); // the head works with the jaw: readable from a few metres
     } else if (look.talking) {
       const n = Math.sin(t * 7.3 + r.seed) + .7 * Math.sin(t * 12.9 + r.seed * 2) + .5 * Math.sin(t * 4.1);
@@ -594,8 +672,6 @@ export function createPeople(B, scene) {
       g.palm[0] = -.5 + .25 * Math.sin(a * .8); g.fingers[0] = .15 + .15 * Math.sin(a * .6); g.fingers[1] = .1 + .1 * beat;
       P.ik.R = g;
     }
-    show(r.bubble, bubble > 0);
-    if (bubble > 0) { const mo = r.body.mouth.at; r.bubble.scaling.setAll(bubble); r.bubble.position.set(mo.x, mo.y - .002, mo.z + bubble * .42); }
     show(r.dots, !!look.dots);
 
     // turn to face the player when tapped
@@ -624,22 +700,19 @@ export function createPeople(B, scene) {
     } else { for (const s of r.stars) show(s, false); show(r.hand, false); }
 
     // correction: a short scripted gesture, then the look fields from core take over
-    if (p.corrected && !r.wasCorrected) { r.fixT = 0; r.fixKind = p.vtype || (look.chewing ? 'gum' : 'backpack'); }
-    r.wasCorrected = !!p.corrected;
-    show(r.tissue, false); show(r.gum, false);
+    show(r.tissue, false);
     if (r.fixT >= 0) {
       r.fixT += dt; const k = r.fixT, up = Math.min(1, k / .35) * Math.min(1, Math.max(0, (1.4 - k) / .35));
-      // the right hand rises (from ~.4 m below the hold) to the mouth with a tissue, or to the phone to switch to earbuds
-      if (r.fixKind === 'gum') { if (up > .05) { P.ik.R = HOLD.mouth; P.ikDrop.R = .4 * (1 - up); } show(r.tissue, up > .2); jaw = Math.max(jaw, .12 * up); headPitch += .1 * up; }
+      // 鹹酥雞：右手到袋口把袋子折起來（上面的 eating 區塊處理 .9 s 前的手勢），之後封好的袋子垂到左手邊拎著；或右手到手機上切成耳機
+      if (r.fixKind === 'gum') { if (k < .9) headPitch += .3; else if (k < 1.3) { P.ik.L = HOLD.snackL; P.ikDrop.L = .35 * (k - .9) / .4; } }
       else if (r.fixKind === 'drama') { P.ikDrop.L = .12 * up; if (up > .05) { P.ik.R = HOLD.tapPhone; P.ikDrop.R = .4 * (1 - up) + .12 * up; } }
       else if (r.fixKind === 'backpack' && up > .05) { P.ik.R = HOLD.strap; P.ikDrop.R = .4 * (1 - up); } // reach for the strap to slip it off
       if (k > 1.5) r.fixT = -1;
     }
-    if (look.unwrapping) { P.ik.R = HOLD.gumPack; show(r.gum, true); }
 
     set(P.head, headPitch, headYaw, headRoll);
     // a closed slit stays on while they talk or chew, so pauses don't make the mouth blink out
-    const talk = !!(look.talking || look.chewing) || jaw > .02;
+    const talk = !!(look.talking || chewing) || jaw > .02;
     show(r.mouth, talk);
     if (talk) { r.mouth.scaling.set(1 - pucker, 1 + jaw * MOUTH.open, 1); r.mouth.position.x = r.body.mouth.at.x + slide; }
     applyPose(r, hipLift, hipBack);
@@ -696,7 +769,7 @@ export function createPeople(B, scene) {
         let r = rigs.get(p.id);
         if (!r) {
           r = acquire(p);
-          r.id = p.id; r.last = null; r.hitT = r.fixT = -1; r.glareT = 0; r.turnAmt = 0; r.walk = 0; r.wasSlapped = !!p.slapped; r.wasCorrected = !!p.corrected;
+          r.id = p.id; r.last = null; r.hitT = r.fixT = -1; r.retortKey = null; r.retortT = 0; r.glareT = 0; r.turnAmt = 0; r.walk = 0; r.wasSlapped = !!p.slapped; r.wasCorrected = !!p.corrected;
           r.yaw = p.heading ?? 0; r.scale = .93 + (hash(p.id) % 8) / 100; r.proxy.metadata.id = p.id; r.acc = 0;
           r.root.setEnabled(true); rigs.set(p.id, r); r.fresh = true;
         }
@@ -705,9 +778,10 @@ export function createPeople(B, scene) {
         // Far or behind-the-camera people re-pose at a third of the frame rate (root placement still every frame).
         r.acc += dt;
         const dx = p.pos.x - cam.pos.x, dz = p.pos.z - cam.pos.z, d = Math.hypot(dx, dz);
+        r.camD = Math.hypot(d, 1.6 - (p.seated ? 1.2 : 1.5));
         const behind = d > 1.5 && (dx * cam.dir.x + dz * cam.dir.z) < -.2 * d;
         const busy = p.turned || p.slapped && r.hitT >= 0 || r.fixT >= 0 || r.glareT > 0;
-        const lk = p.look || {}, key = (seated ? 1 : 0) | (lk.blockingDoor ? 2 : 0) | (lk.unwrapping ? 4 : 0) | (lk.gesturing ? 8 : 0)
+        const lk = p.look || {}, key = (seated ? 1 : 0) | (lk.blockingDoor ? 2 : 0) | (lk.snack === 'eat' ? 4 : lk.snack ? 8192 : 0) | (lk.crossArms ? 4096 : 0) | (lk.gesturing ? 8 : 0)
           | (PHONE_KEY[lk.phone] || 0) << 4 | (BAG_KEY[lk.bag] || 0) << 7 | (lk.nagging ? 512 : 0) | (lk.nagged ? 1024 : 0) | (lk.say ? 2048 : 0);
         if (key !== r.key) { r.key = key; r.fresh = true; } // a new stance never waits for a throttled frame
         if (r.fresh || busy || dt === 0 || !((d > 7 || behind) && (frame + r.slot) % 3)) { pose(r, p, r.acc, player); r.acc = 0; r.fresh = false; }

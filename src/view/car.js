@@ -546,8 +546,8 @@ function drawScenery(B, scene, kind) {
 const POSTER_TEXT = {
   backpack: { title: ['車廂擁擠時', '背包請手提'], bad: '擠的時候背在背後', good: '背在胸前或拿在手上', foot: '橘燈、紅燈時請把背包拿下來' },
   drama: { title: ['看短劇', '請戴耳機'], bad: '手機外放', good: '戴耳機看', foot: '霸總台詞請留給自己聽' },
-  door: { title: ['先下後上', '門口請讓出'], bad: '開門時擋在門口', good: '先退到門外讓人下車', foot: '退出去再上來，車不會跑' },
-  gum: { title: ['車廂內', '請勿嚼口香糖'], bad: '嚼口香糖、吹泡泡', good: '講電話、聊天可以', foot: '嘴巴在動不一定是口香糖' },
+  door: { title: ['先下後上', '門口請讓出'], bad: '開門時擋在門口', good: '先退到門外讓人下車', foot: '被唸還嗆「乾你屁事」？下車前都能打' },
+  gum: { title: ['車廂內', '禁止飲食'], bad: '車上吃鹹酥雞', good: '封好拎著可以', foot: '香到整節車廂都知道，下車再吃' },
   yield: { title: ['優先席', '不是審判席'], bad: '站著一直逼人讓座', good: '需要座位，好好問', foot: '讓座是好意，不是義務' },
 };
 
@@ -611,12 +611,26 @@ function drawPictogram(c, kind, good, cx, cy) {
       for (const [x, y, a] of [[ox + 6, cy - 132, -.6], [ox + 36, cy - 140, 0], [ox + 66, cy - 128, .6]]) { c.save(); c.translate(x, y); c.rotate(a); c.beginPath(); c.moveTo(0, 0); c.lineTo(0, -22); c.stroke(); c.restore(); }
     }
   } else {
-    // face close-up: chewing with bubble vs talking on phone
-    c.fillStyle = '#f1cfae'; c.beginPath(); c.arc(cx, cy - 20, 62, 0, Math.PI * 2); c.fill();
-    c.fillStyle = ink; c.beginPath(); c.arc(cx - 22, cy - 38, 6, 0, Math.PI * 2); c.arc(cx + 22, cy - 38, 6, 0, Math.PI * 2); c.fill();
-    if (good) { c.fillStyle = '#222'; c.fillRect(cx + 50, cy - 60, 20, 62); c.strokeStyle = ink; c.lineWidth = 5; c.beginPath(); c.ellipse(cx, cy + 6, 16, 9, 0, 0, Math.PI * 2); c.stroke();
-      c.strokeStyle = '#2a9a3c'; c.lineWidth = 4; for (const r of [16, 26]) { c.beginPath(); c.arc(cx - 64, cy + 4, r, 2.4, 3.9); c.stroke(); } }
-    else { c.fillStyle = '#ff8fc0'; c.beginPath(); c.arc(cx + 6, cy + 18, 28, 0, Math.PI * 2); c.fill(); c.fillStyle = '#ffd0e4'; c.beginPath(); c.arc(cx - 2, cy + 8, 8, 0, Math.PI * 2); c.fill(); }
+    // 鹹酥雞：✕ 一手托著冒香味的紙袋、一手拿竹籤往嘴裡送；○ 封好的紙袋拎在手邊
+    const bag = (x, y, open) => {
+      c.fillStyle = '#fff'; c.strokeStyle = ink; c.lineWidth = 3; c.fillRect(x - 20, y - 30, 40, 50); c.strokeRect(x - 20, y - 30, 40, 50);
+      c.fillStyle = '#d7192f'; c.fillRect(x - 20, y - 12, 40, 8);
+      if (open) { c.fillStyle = '#d08a2c'; for (const [dx, dy] of [[-10, -34], [3, -37], [13, -32]]) { c.beginPath(); c.arc(x + dx, y + dy, 8, 0, Math.PI * 2); c.fill(); } }
+      else { c.fillStyle = '#eee5d3'; c.fillRect(x - 20, y - 38, 40, 9); c.strokeRect(x - 20, y - 38, 40, 9); }
+    };
+    if (good) {
+      person(cx - 10, cy, 1);
+      c.strokeStyle = ink; c.lineWidth = 3; c.beginPath(); c.moveTo(cx + 5, cy + 8); c.lineTo(cx + 22, cy + 24); c.stroke();
+      bag(cx + 26, cy + 52, false);
+    } else {
+      person(cx - 30, cy, 1);
+      c.fillStyle = ink; c.save(); c.translate(cx - 22, cy - 40); c.rotate(-1.0); c.fillRect(0, -5, 42, 10); c.restore(); // 手臂舉到嘴邊
+      c.strokeStyle = '#a77b3a'; c.lineWidth = 4; c.beginPath(); c.moveTo(cx + 2, cy - 72); c.lineTo(cx - 12, cy - 58); c.stroke(); // 竹籤
+      c.fillStyle = '#d08a2c'; c.beginPath(); c.arc(cx - 12, cy - 70, 8, 0, Math.PI * 2); c.fill();
+      bag(cx + 26, cy + 6, true);
+      c.strokeStyle = '#d7192f'; c.lineWidth = 4; // 香味線
+      for (const dx of [-10, 4, 18]) { c.beginPath(); for (let k = 0; k <= 30; k++) { const y = cy - 36 - k * 2, x = cx + 26 + dx + 5 * Math.sin(k / 4); k ? c.lineTo(x, y) : c.moveTo(x, y); } c.stroke(); }
+    }
   }
 }
 function arrow(c, x0, y0, x1, y1, color) {
@@ -639,7 +653,7 @@ function drawBoard(tex, caught, wrong, white) {
   c.strokeStyle = '#c8c8c4'; c.lineWidth = 3; c.beginPath(); c.moveTo(600, 16); c.lineTo(600, h - 16); c.stroke();
   c.fillStyle = '#1d3f8f'; c.font = 'bold 26px "PingFang TC","Noto Sans TC",sans-serif'; c.textBaseline = 'middle';
   c.fillText('抓到了', 20, 24); c.fillStyle = '#b3141f'; c.fillText('你的失誤', 620, 24);
-  const rows = [['背包不手提', 'backpack'], ['外放短劇', 'drama'], ['死守門口', 'door'], ['嚼口香糖', 'gum'], ['讓座俠', 'yield']];
+  const rows = [['背包不手提', 'backpack'], ['外放短劇', 'drama'], ['死守門口', 'door'], ['吃鹹酥雞', 'gum'], ['讓座俠', 'yield']];
   c.lineCap = 'round';
   rows.forEach(([label, key], i) => { // five rows, 41 px apart, between the header (y 24) and the bottom edge
     const y = 60 + i * 41; c.fillStyle = '#222'; c.font = '23px "PingFang TC","Noto Sans TC",sans-serif'; c.fillText(label, 20, y);

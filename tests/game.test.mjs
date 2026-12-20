@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createGame } from '../src/core/game.js';
-import { arrivalTime, doorSideOf } from '../src/core/schedule.js';
+import { arrivalTime, departTime, doorSideOf } from '../src/core/schedule.js';
 import { SPOTS, DOOR_Z, PLAYER_START } from '../src/core/layout.js';
-import { isViolating } from '../src/core/rules.js';
+import { isViolating, isDoorBlocking } from '../src/core/rules.js';
 import { occupancyAt } from '../src/core/generator.js';
 
 const stepTo = (g, t) => { if (t > g.state.time) g.step(t - g.state.time); assert.ok(Math.abs(g.state.time - t) < 1e-6); };
@@ -37,22 +37,26 @@ test('整趟模擬：不打任何人跑完 600 s 得 ending normal', () => {
   assert.equal(g.state.time, 600, '結束後不再推進');
 });
 
-test('rules 的即時判定與生成器的成立區間一致（200 種子，取每段區間起點、中點、終點 ±ε）', () => {
+test('rules 的即時判定與生成器的成立區間一致（200 種子，取每段區間起點、中點、終點 ±ε）；門神被抱怨後到下車都可打', () => {
   const eps = 1e-6;
   for (let seed = 0; seed < 200; seed++) {
     const g = createGame({ seed });
     const vio = g.plan.passengers.filter((p) => p.kind === 'violator');
+    // 可打區間＝排程上的成立區間（p.intervals），門神另加「第一句抱怨起到下車」
+    const live = (p) => (p.vtype === 'door' && p.grudgeFrom != null ? [...p.intervals, [p.grudgeFrom, p.exitTime]] : p.intervals);
     const times = new Set();
-    for (const p of vio) for (const [s, e] of p.intervals) for (const t of [s - eps, s, (s + e) / 2, e - eps, e]) times.add(Math.round(t * 1e6) / 1e6);
+    for (const p of vio) for (const [s, e] of live(p)) for (const t of [s - eps, s, (s + e) / 2, e - eps, e]) times.add(Math.round(t * 1e6) / 1e6);
     const hit = new Set();
     for (const t of times) {
       const ctx = g.contextAt(t);
       let n = 0;
       for (const p of vio) {
-        const inIv = p.intervals.some(([s, e]) => t >= s && t < e);
+        const inIv = live(p).some(([s, e]) => t >= s && t < e);
         const v = isViolating(p, ctx);
         assert.equal(v, inIv, `seed ${seed} #${p.id} ${p.vtype} t=${t}`);
-        if (v) { n++; hit.add(p.id); }
+        if (v) hit.add(p.id);
+        // 同時違規上限只算排程上的成立區間（門神被抱怨後、門關著的可打期間不算，SPEC §5、§9）
+        if (p.vtype === 'door' ? v && isDoorBlocking(p, ctx) : v) n++;
       }
       assert.ok(n <= 3, `seed ${seed} t=${t} 同時 ${n}`);
     }
@@ -82,7 +86,7 @@ test('拍肩：距離 > 1.2 失敗、同時只能拍一人、0.5 s 後轉頭、2
   assert.ok(g.drainEvents().some((e) => e.type === 'whiteTap'));
 });
 
-test('擋門判定：他那側開門後 1.5 s、4.0 s（下車已結束但門未關）打對；門關上後、另一側開門時打錯', () => {
+test('擋門判定：他那側開門後 1.5 s、4.0 s（下車已結束但門未關）打對；還沒被抱怨過時門關上後、另一側開門時打錯', () => {
   const g0 = createGame({ seed: 5 });
   const door = g0.plan.passengers.find((p) => p.kind === 'violator' && p.vtype === 'door');
   const [s, e] = door.intervals[0];
@@ -103,7 +107,10 @@ test('擋門判定：他那側開門後 1.5 s、4.0 s（下車已結束但門未
     assert.equal(r.points, 100, '超過 2 s 不加分');
   }
   {
-    const { g, r } = slapAt(D + 5.5);
+    // 上車後第一段行駛中：門關著、還沒有人抱怨過他
+    const t = departTime(door.boardIndex) + 5;
+    assert.ok(door.grudgeFrom > t);
+    const { g, r } = slapAt(t);
     assert.equal(g.state.phase, 'run', '門已關上、行駛中');
     assert.equal(r.correct, false);
     assert.equal(r.points, -150);
@@ -115,7 +122,8 @@ test('擋門判定：他那側開門後 1.5 s、4.0 s（下車已結束但門未
     for (const p of h.plan.passengers.filter((x) => x.kind === 'violator' && x.vtype === 'door')) {
       let k = p.boardIndex + 1;
       while (k < p.alightIndex && doorSideOf(k) === p.door[0]) k++;
-      if (k >= p.alightIndex) continue;
+      if (k >= p.alightIndex || !(arrivalTime(k) + 1.0 < p.grudgeFrom)) continue; // 被抱怨過之後就一直可打，這裡要找抱怨之前的
+
       found = true;
       const g = createGame({ seed });
       stepTo(g, arrivalTime(k) + 1.0);
@@ -224,7 +232,7 @@ test('白拍包含拍到違規者卻猶豫沒打；之後仍可再拍再打', ()
   assert.equal(g.state.whiteTaps, 1);
 });
 
-test('違規起點：口香糖／短劇開始前打算錯；開始後 1.9 s 內打對 +150', () => {
+test('違規起點：吃鹹酥雞（gum）／短劇開始前打算錯；開始後 1.9 s 內打對 +150', () => {
   for (const vtype of ['gum', 'drama']) {
     const g0 = createGame({ seed: 21 });
     const v = g0.plan.passengers.find((p) => p.kind === 'violator' && p.vtype === vtype && !p.opener);

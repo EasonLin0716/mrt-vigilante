@@ -22,7 +22,7 @@ const people = createPeopleView(B, scene); // ?people=legacy → 舊程序人偶
 // ---------- fake passengers (ARCHITECTURE passenger shape) ----------
 const P = [];
 const add = (o) => { const p = { id: P.length + 1, kind: 'normal', vtype: null, heading: 0, seated: false, turned: false, slapped: false, corrected: false,
-  ...o, look: { bag: null, phone: null, chewing: false, talking: false, gesturing: false, blockingDoor: false, steppedOut: false, dots: false, ...(o.look || {}) } }; P.push(p); return p; };
+  ...o, look: { bag: null, phone: null, snack: null, talking: false, gesturing: false, blockingDoor: false, crossArms: false, steppedOut: false, dots: false, ...(o.look || {}) } }; P.push(p); return p; };
 const face = (x, z, tx, tz) => Math.atan2(tx - x, tz - z);
 // Showcase near the rear end, where the player starts looking down the car.
 add({ pos: { x: .35, z: -8.2 }, heading: Math.PI, kind: 'violator', vtype: 'backpack', look: { bag: 'back' } });
@@ -30,16 +30,16 @@ add({ pos: { x: -.4, z: -7.2 }, heading: Math.PI * .8, kind: 'decoy', look: { ba
 add({ pos: { x: .55, z: -6.4 }, heading: -Math.PI / 2, kind: 'decoy', look: { bag: 'hand' } });
 add({ pos: { x: -.5, z: -5.6 }, heading: Math.PI / 2, kind: 'violator', vtype: 'drama', look: { phone: 'loud' } });
 add({ pos: { x: .5, z: -4.9 }, heading: -Math.PI / 2, kind: 'decoy', look: { phone: 'buds' } });
-add({ pos: { x: -.35, z: -4.2 }, heading: Math.PI, kind: 'violator', vtype: 'gum', look: { chewing: true } });
-add({ pos: { x: .45, z: -3.6 }, heading: Math.PI * 1.2, kind: 'decoy', look: { talking: true, gesturing: true } });
+add({ pos: { x: -.35, z: -4.2 }, heading: Math.PI, kind: 'violator', vtype: 'gum', look: { snack: 'eat' } });
+add({ pos: { x: .45, z: -3.6 }, heading: Math.PI * 1.2, kind: 'decoy', vtype: 'gum', look: { snack: 'carry', talking: true, gesturing: true } });
 // 讓座俠：站在後端左側優先席前、彎腰指著坐著的人（看外觀用；泡泡只在遊戲裡畫）
 add({ pos: { x: -.4, z: -9.0 }, heading: -Math.PI / 2, kind: 'violator', vtype: 'yield', look: { elder: true, nagging: true, talking: true } });
 add({ pos: { x: -1.15, z: -9.3 }, heading: Math.PI / 2, seated: true, look: { phone: 'quiet', nagged: true } });
-const blocker = add({ pos: { x: -1.15, z: -2.5 }, heading: Math.PI / 2, kind: 'violator', vtype: 'door', door: 'L1' });
+const blocker = add({ pos: { x: -1.1, z: -2.5 }, heading: -Math.PI / 2, kind: 'violator', vtype: 'door', door: 'L1', look: { crossArms: true } });
 const watcher = add({ pos: { x: .2, z: -3.0 }, heading: 0, turned: true });
 add({ pos: { x: -.3, z: -2.2 }, heading: Math.PI, look: { phone: 'quiet' } });
-// Seated passengers: every other seat, some with phones, buds, a chewer and a talker.
-const seatLooks = [{ phone: 'quiet' }, {}, { phone: 'buds' }, { chewing: true }, { talking: true }, { bag: 'front' }, {}, { phone: 'quiet' }, { bag: 'hand' }, {}];
+// Seated passengers: every other seat, some with phones, buds, a 鹹酥雞 eater, a talker and someone carrying a closed bag.
+const seatLooks = [{ phone: 'quiet' }, {}, { phone: 'buds' }, { snack: 'eat' }, { talking: true }, { bag: 'front' }, { snack: 'carry' }, { phone: 'quiet' }, { bag: 'hand' }, {}];
 car.seats.filter((_, i) => i % 3 === 0).slice(0, 18).forEach((s, i) => add({ pos: { x: s.x, z: s.z }, heading: s.heading, seated: true, look: seatLooks[i % seatLooks.length] }));
 // Fill the rest standing along the aisle and by the doors.
 let k = 0;
@@ -73,7 +73,7 @@ controls.onSlap(() => {
   else tally.wrongSlaps++;
   car.setTally(tally); end();
 });
-function fix(p) { Object.assign(p.look, { bag: p.look.bag === 'back' ? 'hand' : p.look.bag, phone: p.look.phone === 'loud' ? 'buds' : p.look.phone, chewing: false, dots: false, nagging: false, talking: p.vtype === 'yield' ? false : p.look.talking }); if (p.vtype === 'door') p.pos.x = -1.7; }
+function fix(p) { Object.assign(p.look, { bag: p.look.bag === 'back' ? 'hand' : p.look.bag, phone: p.look.phone === 'loud' ? 'buds' : p.look.phone, snack: p.look.snack ? 'carry' : null, crossArms: false, blockingDoor: false, dots: false, nagging: false, talking: p.vtype === 'yield' ? false : p.look.talking }); if (p.vtype === 'door') p.pos.x = -1.7; }
 function end() { if (target) target.turned = target === watcher; target = null; phase = 'none'; hud.setWindow(null); controls.setSlapReady(false); controls.setTapReady(true); }
 function stepRules(dt) {
   if (phase === 'turning') { phaseT += dt; if (phaseT >= .5) { target.turned = true; phase = 'window'; phaseT = 0; controls.setSlapReady(true); controls.setTapReady(false); hud.showSlapHintOnce(); } }
@@ -96,7 +96,7 @@ function stepTimetable(dt) {
   car.setSpeed(running ? Math.min(t, 14 - t, 4) / 4 * 16 : 0);
   const dwell = t - 14, open = running ? 0 : dwell < .3 ? dwell / .3 : dwell > 4.5 ? (5 - dwell) / .5 : 1;
   car.setDoors(running ? null : side, open);
-  blocker.look.dots = !running && dwell > .3 && dwell < 5 && side === 'L' && !blocker.corrected;
+  blocker.look.dots = blocker.look.blockingDoor = !running && dwell > .3 && dwell < 5 && side === 'L' && !blocker.corrected;
   if (Math.floor(clock * 10) % 10 === 0) {
     car.setLed(`下一站 ${code} ${name}`, side);
     car.setScenery(stop < 4 ? 'tunnel' : stop < 6 ? 'city' : 'river');
