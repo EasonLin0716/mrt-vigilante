@@ -4,10 +4,11 @@
 
 // Interior modelled on the Taipei Metro high-capacity cars (C371/C381): turquoise longitudinal benches on a stainless base,
 // navy priority seats (博愛座) in the end bays, glass windbreaks with yellow stanchions at every door-side bench end,
-// overhead rails with hanging straps, cream walls with an ad cove above the windows, a central light strip flanked by
+// overhead rails with hanging straps, cream walls with an ad cove above the windows (parody print campaigns, see ads.js), a central light strip flanked by
 // light-blue vents, yellow 下車等候區 floor markings beside each door, and an open gangway onto a low-detail next car.
 import { STATIONS } from '../core/stations.js';
 import { BENCH_RUNS, BENCH_DEPTH, POLE_IN as BENCH_POLE_IN } from '../core/layout.js';
+import { drawAdAtlas, adRowUV } from './ads.js';
 
 export const CAR = { halfW: 1.45, halfL: 11, height: 2.2, doorZ: [-7.5, -2.5, 2.5, 7.5], doorW: 1.3, doorH: 1.86 };
 const { halfW: W, halfL: L, height: H, doorZ: DOORS, doorW: DW, doorH: DH } = CAR;
@@ -88,9 +89,14 @@ export function createCar(B, scene) {
   // Side walls: wainscot, a window band with slim pillars and dark rims, a strip above, then an ad cove up to the ceiling.
   const doorGaps = DOORS.map(z => [z - DW / 2, z + DW / 2]);
   const solid = [[-L, doorGaps[0][0]], [doorGaps[0][1], doorGaps[1][0]], [doorGaps[1][1], doorGaps[2][0]], [doorGaps[2][1], doorGaps[3][0]], [doorGaps[3][1], L]];
-  texMat('ads', drawAdStrip(B, scene), .55);
   const coveLen = Math.hypot(COVE_IN, H - COVE_Y), coveTilt = Math.asin(COVE_IN / coveLen);
+  // One printed ad panel per bay, all the same physical size (fits the shorter end bays) so the artwork never stretches.
+  // All 4 campaigns live in one atlas texture → one material → merged into one mesh (no extra draw calls).
+  const AD_W = 2.6, AD_H = coveLen * .88, AD_BAYS = { [-1]: [1, 0, 2, 3, 1], [1]: [2, 3, 0, 1, 3] }; // campaign per bay, from -z; facing bays differ
+  const adMat = texMat('ads', drawAdAtlas(B, scene, AD_W / AD_H), .62);
+  adMat.specularColor.set(.22, .22, .22); adMat.specularPower = 40; // a hint of print gloss under the fill light
   for (const s of [-1, 1]) {
+    let bay = 0;
     const xo = s * (W + .04), xi = s * W, x0 = Math.min(xo, xi), x1 = Math.max(xo, xi);
     for (const [z0, z1] of solid) {
       box('wall', x0, x1, 0, WIN_LO, z0, z1);
@@ -101,10 +107,13 @@ export function createCar(B, scene) {
       box('wall', x0, x1, WIN_LO, WIN_HI, z0, z0 + .2); box('wall', x0, x1, WIN_LO, WIN_HI, z1 - .2, z1); // solid panels beside doors and car ends
       const rx0 = s < 0 ? xi : xi - .012, rx1 = s < 0 ? xi + .012 : xi;
       box('winRim', rx0, rx1, WIN_LO, WIN_LO + .025, z0, z1); box('winRim', rx0, rx1, WIN_HI - .025, WIN_HI, z0, z1);
-      // ad cove: tilted cream panel from the top of the wall to the ceiling, carrying a strip of ad cards
+      // ad cove: tilted cream panel from the top of the wall to the ceiling, carrying one printed ad panel
       const cove = B.MeshBuilder.CreateBox('car cove', { width: .02, height: coveLen, depth: z1 - z0 }, scene);
       cove.position.set(s * (W - COVE_IN / 2), (COVE_Y + H) / 2, (z0 + z1) / 2); cove.rotation.z = s * coveTilt; keepStatic('wall', cove);
-      const ad = B.MeshBuilder.CreatePlane('car ads', { width: z1 - z0 - .12, height: coveLen * .72 }, scene);
+      const ad = B.MeshBuilder.CreatePlane('car ads', { width: AD_W, height: AD_H }, scene);
+      const [v0, v1] = adRowUV(AD_BAYS[s][bay++]), uv = ad.getVerticesData(B.VertexBuffer.UVKind);
+      for (let i = 1; i < uv.length; i += 2) uv[i] = v0 + uv[i] * (v1 - v0);
+      ad.setVerticesData(B.VertexBuffer.UVKind, uv);
       ad.position.set(s * (W - COVE_IN / 2 - .016), (COVE_Y + H) / 2 - .012, (z0 + z1) / 2);
       ad.rotation.set(-coveTilt, facing[s < 0 ? 'L' : 'R'], 0); keepStatic('ads', ad);
     }
@@ -507,23 +516,6 @@ export function drawStationSign(c, st, prev, next, nextOnRight) {
   c.restore();
 }
 
-
-// Above-window ad cards (made-up advertisers, no real brands).
-function drawAdStrip(B, scene) {
-  const w = 2048, h = 256, tex = new B.DynamicTexture('ad strip', { width: w, height: h }, scene, true), c = tex.getContext();
-  const ads = [['#f4e7c8', '#7a4a1e', '珍奶補給站', '轉乘第二杯半價'], ['#d9ecf7', '#1d4f8f', '租屋不踩雷', '看房先看合約'],
-    ['#fbe1e6', '#b3204a', '下班去爬山', '週末步道地圖'], ['#e3f2df', '#2d6b33', '健身房試營運', '第一個月免費']];
-  c.fillStyle = '#efeadb'; c.fillRect(0, 0, w, h);
-  ads.forEach(([bg, ink, title, sub], i) => {
-    const x = i * w / 4 + 14, cw = w / 4 - 28;
-    c.fillStyle = '#9a9a96'; c.fillRect(x - 6, 8, cw + 12, h - 16); c.fillStyle = bg; c.fillRect(x, 14, cw, h - 28);
-    c.fillStyle = ink; c.fillRect(x, 14, 22, h - 28);
-    c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.font = 'bold 64px "PingFang TC","Noto Sans TC",sans-serif'; c.fillText(title, x + cw / 2 + 10, 100, cw - 50);
-    c.fillStyle = '#444'; c.font = '38px "PingFang TC","Noto Sans TC",sans-serif'; c.fillText(sub, x + cw / 2 + 10, 176, cw - 50);
-  });
-  tex.update(); return tex;
-}
 
 function drawScenery(B, scene, kind) {
   const tex = new B.DynamicTexture('scenery ' + kind, { width: 2048, height: 256 }, scene, true);
