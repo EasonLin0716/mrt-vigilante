@@ -8,7 +8,9 @@ import { VTYPES } from '../core/config.js';
 const VLABEL = { backpack: '背包不手提', drama: '外放 AI 短劇', door: '死守門口', gum: '吃鹹酥雞', yield: '讓座俠' };
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-export function createScreens({ stations }) {
+const clock = (sec) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}`;
+
+export function createScreens({ stations, shortEnd, fullTime, shortTime }) {
   const layer = document.createElement('div'); layer.id = 'screens'; document.body.append(layer);
   const labels = document.createElement('div'); labels.id = 'labels'; document.body.append(labels);
   const fx = document.createElement('div'); fx.className = 'slapfx'; fx.hidden = true; fx.innerHTML = '<span class="hand">✋</span><span class="pa">啪！</span>'; document.body.append(fx);
@@ -25,26 +27,35 @@ export function createScreens({ stations }) {
     stations.forEach((s, i) => {
       const x = x0 + i * dx, big = s.transfer || s.hub || i === 0 || i === n - 1;
       dots += `<circle cx="${x.toFixed(1)}" cy="30" r="${big ? 9 : 5.5}" class="${big ? 'big' : ''}"/>`;
-      if (i === 0 || i === n - 1 || s.hub) dots += `<text x="${x.toFixed(1)}" y="62" text-anchor="middle">${esc(s.name)}</text>`;
+      if (i === 0 || i === n - 1 || i === shortEnd || s.hub) dots += `<text x="${x.toFixed(1)}" y="62" text-anchor="middle">${esc(s.name)}</text>`;
     });
-    return `<svg viewBox="0 0 1000 72" class="route" aria-label="紅線 ${n} 站示意"><line x1="${x0}" y1="30" x2="${x1}" y2="30"/>${dots}</svg>`;
+    const xs = x0 + shortEnd * dx;
+    return `<svg viewBox="0 0 1000 72" class="route" aria-label="紅線 ${n} 站示意"><line x1="${x0}" y1="30" x2="${x1}" y2="30"/><line class="seg" x1="${x0}" y1="30" x2="${xs.toFixed(1)}" y2="30"/>${dots}</svg>`;
   }
 
   return {
     /** ready: optional Promise (passenger models); the 上車 button stays disabled with a loading note until it settles. */
     showTitle(onStart, ready) {
+      const last = stations.length - 1, se = stations[shortEnd];
       const el = show(`<div class="title-box">
         <div class="big">捷運<em>糾察隊</em></div>
-        <div class="sub">R03 台北101/世貿 → R28 淡水 · ${stations.length} 站 · 10:00</div>
+        <div class="sub">紅線 R03 台北101/世貿 出發</div>
         ${routeSvg()}
-        <button class="go" type="button">上車 ▶</button>
-        <div class="fine">規則都寫在車廂牆上的海報裡 · 桌機：WASD 移動／滑鼠 視角／E 拍肩／左鍵 巴掌／Esc 暫停</div>
+        <div class="go-row">
+          <button class="go" type="button" data-route="full">全程 上車 ▶<small>${esc(stations[last].name)} · ${last + 1} 站 · ${clock(fullTime)}</small></button>
+          <button class="go alt" type="button" data-route="short">短程 上車 ▶<small>${esc(se.name)} · ${shortEnd + 1} 站 · ${clock(shortTime)}</small></button>
+        </div>
+        <div class="fine">規則都寫在車廂牆上的海報裡 · 桌機：WASD 移動／滑鼠 視角／按住 E（或右鍵）喂人、1–5 選一句／左鍵 修正他（只修正嗆你的人）／Esc 暫停</div>
       </div>`, 'title');
-      const go = el.querySelector('.go');
-      go.addEventListener('click', () => { if (!go.disabled) onStart(); }); // no once: start() may bail out in portrait and must stay clickable
+      const gos = [...el.querySelectorAll('.go')];
+      for (const go of gos) {
+        go.addEventListener('click', () => { if (!go.disabled) onStart(go.dataset.route); }); // no once: start() may bail out in portrait and must stay clickable
+        go.addEventListener('pointerenter', () => el.querySelector('.route').classList.toggle('short', go.dataset.route === 'short'));
+        go.addEventListener('focus', () => el.querySelector('.route').classList.toggle('short', go.dataset.route === 'short'));
+      }
       if (ready) {
-        go.disabled = true; go.classList.add('wait'); go.textContent = '乘客上車中…';
-        const done = () => { if (!go.isConnected) return; go.disabled = false; go.classList.remove('wait'); go.textContent = '上車 ▶'; };
+        for (const go of gos) { go.disabled = true; go.classList.add('wait'); }
+        const done = () => { for (const go of gos) { if (go.isConnected) { go.disabled = false; go.classList.remove('wait'); } } };
         ready.then(done, done);
       }
     },
@@ -59,14 +70,13 @@ export function createScreens({ stations }) {
       let tip = '';
       if (next && res.denominator) { const need = Math.max(1, Math.ceil(next[0] * res.denominator - res.caught - 1e-9)); tip = `再抓 ${need} 人就是「${next[1]}」`; }
       else if (!next) tip = '紅線的秩序由你守護';
-      const good = res.caught;
-      const formula = `打對 ${good} × 100 + 眼明手快 ${info.bonus} × 50 − 打錯 ${res.wrongSlaps} × 150 = ${res.score}`;
+      const formula = `配合 ${res.complied} × 100 + 眼明手快 ${info.bonus} × 50 + 嗆聲被修正 ${res.tauntSlaps} × 150 − 打錯 ${res.wrongSlaps} × 150 = ${res.score}`;
       const el = show(`<div class="res-box">
         <div class="res-main">
-          <h3>抵達 R28 淡水 · 本趟紀錄</h3>
+          <h3>抵達 ${esc(info.station ? info.station.code + ' ' + info.station.name : '終點')} · ${info.route === 'short' ? '短程' : '全程'}紀錄</h3>
           <table><thead><tr><th>違規</th><th>抓到</th><th>漏網</th></tr></thead><tbody>${rows}
-            <tr class="sep"><td>打錯人</td><td class="n">${res.wrongSlaps}</td><td class="n">—</td></tr>
-            <tr><td>亂拍肩</td><td class="n">${res.whiteTaps}</td><td class="n">—</td></tr></tbody></table>
+            <tr class="sep"><td colspan="3" class="stats">喂了 <b>${res.callOuts}</b> 次 · 乖乖配合 <b>${res.complied}</b> · 嗆聲被修正 <b>${res.tauntSlaps}</b></td></tr>
+            <tr><td colspan="3" class="stats">喂錯人 <b>${res.wrongCalls}</b> 次 · 打錯人 <b>${res.wrongSlaps}</b> 次</td></tr></tbody></table>
         </div>
         <div class="titlebox"><small>抓到 ${res.caught} / ${res.denominator} · ${pct}%</small><div class="rank">${esc(res.title)}</div>
           <div class="score">${res.score} 分</div><small>${esc(tip)}</small></div>
@@ -86,12 +96,12 @@ export function createScreens({ stations }) {
         end: '遊戲中止：你被肉搜了',
       } : {
         who: 'tamsui_girl_0921', when: '剛剛 · 淡水信義線',
-        text: '捷運上有個怪人一直拍陌生人的肩膀，拍完又不講話😨 大家搭紅線小心',
-        pic: '模糊偷拍：你伸手的樣子', acts: '♡ 8,450　💬 391　↻ 977',
-        cms: [['shilin_night_owl', '是在玩什麼挑戰嗎'], ['jiantan_jog', `好像在${st.name}有看到`], ['minquan_w_rd', '拍完不講話最可怕']],
+        text: '捷運上有個怪人一直對陌生人唸東唸西，叫沒背背包的人手提背包、叫沒在吃東西的人不要吃😨 大家搭紅線小心',
+        pic: '模糊偷拍：你指著別人的樣子', acts: '♡ 8,450　💬 391　↻ 977',
+        cms: [['shilin_night_owl', '是在玩什麼挑戰嗎'], ['jiantan_jog', `好像在${st.name}有看到`], ['minquan_w_rd', '他也叫我請戴耳機，我根本沒在看手機']],
         end: '遊戲中止：你被當成怪人',
       };
-      const stat = `抓到 ${res.caught} · 打錯 ${res.wrongSlaps}/3 · 亂拍 ${res.whiteTaps}/6 · 停在 ${st.code} ${st.name} · ${res.score} 分`;
+      const stat = `抓到 ${res.caught} · 打錯 ${res.wrongSlaps}/3 · 喂錯人 ${res.wrongCalls}/6 · 停在 ${st.code} ${st.name} · ${res.score} 分`;
       // 兩欄（col-l：貼文文字＋圖；col-r：互動、留言、數據、標語、按鈕）。桌機上下疊成一欄，矮螢幕（手機橫向）左右並排。
       const el = show(`<div class="post ${A ? 'a' : 'b'}">
         <div class="col col-l">

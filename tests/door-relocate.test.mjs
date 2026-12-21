@@ -35,20 +35,28 @@ function slapPlan(g, mode) {
   return out.sort((a, b) => a.t - b.t);
 }
 
-test('門神被打對後離開門口：走到空的座位或走道站位、不疊人、不穿椅、照原站下車（80 種子 × 3 種時機）', () => {
+test('門神被抓到後離開門口：走到空的座位或走道站位、不疊人、不穿椅、照原站下車（80 種子 × 3 種時機；守門中那種另外 40 種子走嗆聲→巴掌）', () => {
   const bad = [];
   let moved = 0, seats = 0, stayed = 0, total = 0;
-  for (let seed = 0; seed < 80; seed++) for (const mode of ['open', 'closed', 'late']) {
-    const g = createGame({ seed });
+  const runs = [];
+  for (let seed = 0; seed < 80; seed++) for (const mode of ['open', 'closed', 'late']) runs.push([seed, mode, 1]);
+  for (let seed = 0; seed < 40; seed++) runs.push([seed, 'open', 0]); // complyChance 0：唸對一定嗆聲，接著打
+  for (const [seed, mode, comply] of runs) {
+    const g = createGame({ seed, config: { complyChance: comply } });
     const todo = slapPlan(g, mode);
     const targets = todo.map((x) => x.p);
     const last = new Map();
     const dt = 0.25;
     while (!g.state.ending) {
       const nx = todo[0];
-      if (nx && g.state.time >= nx.t - 0.5 && g.state.tapPhase === 'none') {
+      if (nx && g.state.time >= nx.t) {
         todo.shift();
-        if (g.state.time < nx.p.exitTime - 1 && g.tap(nx.p.id, 1).ok) { g.step(0.5); const r = g.slap(); if (!r.correct) bad.push(`seed ${seed} ${mode} #${nx.p.id} 打錯`); total++; }
+        if (g.state.time < nx.p.exitTime - 1) {
+          const r = g.callOut(nx.p.id, 'door', 1);
+          const ok = comply ? r.result === 'comply' : r.result === 'defy' && g.slap(nx.p.id, 1).correct;
+          if (!ok) bad.push(`seed ${seed} ${mode} #${nx.p.id} 沒抓到 ${r.result}`);
+          total++;
+        }
       }
       g.step(dt);
       const t = g.state.time;
@@ -78,7 +86,7 @@ test('門神被打對後離開門口：走到空的座位或走道站位、不�
       const to = SPOTS[p.relocate.to];
       if (to.type === 'seat') seats++;
       if (!(to.type === 'aisle' || (to.type === 'seat' && Math.abs(to.z) <= CONFIG.priorityZ))) bad.push(`seed ${seed} #${p.id} 位置類型 ${to.type}`);
-      if (p.relocate.at < p.correctedAt + 1 - 1e-6) bad.push(`seed ${seed} #${p.id} 挨完巴掌前就走`);
+      if (p.relocate.at < p.correctedAt + 1 - 1e-6) bad.push(`seed ${seed} #${p.id} 抓到後不到 1 s 就走`);
       // 照原本那站、原本那扇門下車：exitTime 那刻剛好在門檻
       if (p.exitDoor) {
         // 從新位置下車的起身時刻在到位之後
@@ -95,16 +103,15 @@ test('門神被打對後離開門口：走到空的座位或走道站位、不�
   if (process.env.RELOCATE_STATS) console.log({ moved, seats, stayed, total });
 });
 
-test('門神被打對後照原站下車：下車那刻在門外、之後從 passengers 消失', () => {
+test('門神被抓到後照原站下車：下車那刻在門外、之後從 passengers 消失', () => {
   let n = 0;
   for (let seed = 0; seed < 40; seed++) {
-    const g = createGame({ seed });
+    const g = createGame({ seed, config: { complyChance: 1 } });
     const p = g.plan.passengers.find((x) => x.kind === 'violator' && x.vtype === 'door' && x.exitDoor);
     if (!p) continue;
     const t = arrivalTime(dwellsOf(p)[0]) + 1.0;
-    g.step(t - 0.5 - g.state.time);
-    assert.ok(g.tap(p.id, 1).ok); g.step(0.5);
-    assert.equal(g.slap().correct, true);
+    g.step(t - g.state.time);
+    assert.equal(g.callOut(p.id, 'door', 1).result, 'comply');
     if (!p.relocate) continue;
     n++;
     g.step(p.exitTime + 0.05 - g.state.time);

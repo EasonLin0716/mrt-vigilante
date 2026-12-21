@@ -64,20 +64,17 @@ test('讓座俠前置條件：絕大多數種子（≥ 95%）碎念期間是黃�
 
 function seedWith(pred) {
   for (let s = 1; s < 400; s++) {
-    const g = createGame({ seed: s });
+    const g = createGame({ seed: s, config: { complyChance: 1 } });
     const h = g.plan.passengers.find((p) => p.kind === 'violator' && p.vtype === 'yield' && pred(p, g));
     if (h) return { g, h, seed: s };
   }
   throw new Error('找不到種子');
 }
 const onboard = (g, id) => g.passengers.find((p) => p.id === id);
-function slapAt(g, id) {
-  assert.equal(g.tap(id, 1).ok, true);
-  g.step(CONFIG.turnDelay + 0.01);
-  return g.slap();
-}
+// 唸他對應的那一句（這些測試用 complyChance 1：唸對一定乖乖配合）；直接打用 g.slap(id, 1)
+const callRight = (g, id) => g.callOut(id, g.plan.passengers[id].vtype, 1);
 
-test('碎念期間：讓座俠違規、被碎念的人不是違規者；打讓座俠 +100（2 秒內 +150），對方不必讓座、留在座位', () => {
+test('碎念期間：讓座俠違規、被碎念的人不是違規者；唸讓座俠「請別逼人讓座」配合 +100（2 秒內 +150），對方不必讓座、留在座位', () => {
   const { g, h } = seedWith((p) => p.violationStart < 300);
   const v = g.plan.passengers[h.yieldVictim];
   g.step(h.violationStart - 0.5);
@@ -89,9 +86,10 @@ test('碎念期間：讓座俠違規、被碎念的人不是違規者；打讓�
   assert.equal(hp.look.say.text, CONFIG.sayLines.yield[hp.look.say.line]);
   assert.equal(vp.look.nagged, true);
   assert.equal(vp.seated, true);
-  const r = slapAt(g, h.id);
-  assert.equal(r.correct, true);
-  assert.equal(r.points, 150, '開始碎念後 2 秒內打對 +150');
+  g.step(0.4); // 碎念 0.9 s
+  const r = callRight(g, h.id);
+  assert.equal(r.result, 'comply');
+  assert.equal(r.points, 150, '開始碎念後 2 秒內唸對 +150');
   assert.equal(g.state.caught.yield, 1);
   g.step(0.1);
   assert.equal(onboard(g, h.id).look.say, null, '打對後不再碎念');
@@ -105,11 +103,12 @@ test('碎念期間：讓座俠違規、被碎念的人不是違規者；打讓�
   assert.ok(!g.drainEvents().some((e) => e.type === 'seatSwap' && e.id === h.id), '沒有讓座事件');
 });
 
-test('打被碎念的人算打錯；碎念一段時間後對方被逼讓座、讓座俠坐下，之後打他算打錯，結算算漏網', () => {
+test('唸被碎念的人算亂唸、打他算打錯；碎念一段時間後對方被逼讓座、讓座俠坐下，之後唸他算亂唸，結算算漏網', () => {
   const { g, h } = seedWith((p) => p.violationStart < 300);
   const v = g.plan.passengers[h.yieldVictim];
   g.step(h.violationStart + 3);
-  const wrong = slapAt(g, v.id);
+  assert.equal(g.callOut(v.id, 'yield', 1).result, 'wrong', '唸被碎念的人＝亂唸');
+  const wrong = g.slap(v.id, 1);
   assert.equal(wrong.correct, false);
   assert.equal(wrong.points, -150);
   assert.equal(g.results().yield.denominator >= 1, true, '開始碎念後就算進分母');
@@ -124,8 +123,8 @@ test('打被碎念的人算打錯；碎念一段時間後對方被逼讓座、�
   assert.ok(Math.abs(vp.pos.x - SPOTS[v.swap.to].x) < 1e-6 && Math.abs(vp.pos.z - SPOTS[v.swap.to].z) < 1e-6, '走到新的站位');
   assert.equal(hp.seated, true, '讓座俠坐下');
   assert.ok(Math.abs(hp.pos.z - SPOTS[h.swap.to].z) < 1e-6);
-  const late = slapAt(g, h.id);
-  assert.equal(late.correct, false, '讓座之後才打算打錯');
+  const late = callRight(g, h.id);
+  assert.equal(late.result, 'wrong', '讓座之後才唸算亂唸');
   const r = g.results();
   assert.ok(r.yield.missed >= 1 && r.yield.caught === 0);
 });
@@ -189,12 +188,12 @@ test('擋門抱怨：只在他守門時；下車的人優先，那扇門沒人�
     }
     for (const [id, r] of seen) assert.ok(r.b - r.a >= CONFIG.doorSayDuration - 0.5, `seed ${seed} #${id} 泡泡只出現 ${(r.b - r.a).toFixed(2)} s`);
     // 打對擋門違規者之後，他之後的守門都沒有人開口、他也不再回嗆
-    const g2 = createGame({ seed });
+    const g2 = createGame({ seed, config: { complyChance: 1 } });
     const blocker = g2.plan.passengers.find((p) => p.kind === 'violator' && p.vtype === 'door' && g2.plan.passengers.some((o) => o.doorSay?.blocker === p.id));
     if (!blocker) continue;
     const first = Math.min(...g2.plan.passengers.filter((o) => o.doorSay?.blocker === blocker.id).map((o) => o.doorSay.station));
     g2.step(arrivalTime(first) + 0.35 - g2.state.time);
-    assert.equal(slapAt(g2, blocker.id).correct, true);
+    assert.equal(callRight(g2, blocker.id).result, 'comply');
     while (!g2.state.ending) {
       g2.step(0.25);
       for (const p of g2.passengers) {

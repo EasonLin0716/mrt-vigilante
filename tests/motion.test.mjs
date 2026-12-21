@@ -120,12 +120,15 @@ test('繞路後的時間：上車者在關門後 3.5 s 內就位、下車者最�
 test('站定的乘客不會疊在一起：20 個種子每 0.5 s 取樣，車內沒在走的人兩兩相距 ≥ 0.3 m（讓座換位前後，以及讓座俠被打對、一直站到下車）', () => {
   const bad = [];
   for (const seed of SEEDS) for (const slapHeroes of [false, true]) {
-    const g = createGame({ seed });
+    const g = createGame({ seed, config: { complyChance: 0 } });
     const heroes = slapHeroes ? g.plan.passengers.filter((p) => p.kind === 'violator' && p.vtype === 'yield').sort((a, b) => a.violationStart - b.violationStart) : [];
     while (!g.state.ending) {
       const h = heroes[0];
-      if (h && g.state.time >= h.violationStart + 1 && g.state.tapPhase === 'none') {
-        if (g.tap(h.id, 1).ok) { g.step(0.6); assert.equal(g.slap().correct, true); heroes.shift(); }
+      if (h && g.state.time >= h.violationStart + 1.6) { // 唸對 → 嗆聲 → 打（走巴掌這條路；配合那條在 yield.test）
+        const r = g.callOut(h.id, 'yield', 1);
+        assert.equal(r.result, 'defy');
+        assert.equal(g.slap(h.id, 1).correct, true);
+        heroes.shift();
       }
       g.step(0.5);
       const still = g.passengers.filter((p) => !p.walking && Math.abs(p.pos.x) < HALF_WIDTH);

@@ -4,6 +4,10 @@ export const CONFIG = Object.freeze({
   segmentDuration: 19.2,
   dwellDuration: 5,
   dwellPhases: Object.freeze({ openEnd: 0.3, alightEnd: 2.5, boardEnd: 4.5 }),
+  // 這一局在哪一站結束（站索引）：預設 25 = R28 淡水（全程）；短程版 4 = R07 東門（SPEC §2）。
+  // 只決定何時結算，排程仍照全程產生，所以同一種子兩種路線在東門之前完全一樣。
+  endStation: 25,
+  shortEndStation: 4,
 
   // 擁擠（SPEC §4）：各站開出時的基準人數，索引 0 = R03 … 24 = R27
   baseOccupancy: Object.freeze([20, 26, 32, 34, 38, 40, 40, 30, 34, 30, 25, 20, 18, 22, 18, 16, 18, 14, 12, 9, 8, 6, 7, 6, 4]),
@@ -79,17 +83,33 @@ export const CONFIG = Object.freeze({
   walkSpeed: 1.2,
   redSpeedFactor: 0.35,
 
-  // 拍肩與巴掌（SPEC §6）
-  tapDistance: 1.2,
-  turnDelay: 0.5,
-  slapWindow: 2,
-  pointsCorrect: 100,
+  // 喂與巴掌（SPEC §6，2026-12-20 取代拍肩）
+  callOutDistance: 2.0,     // 喂（叫出選單）距離
+  slapDistance: 1.2,        // 巴掌距離
+  complyChance: 0.7,        // 喂對時乖乖配合的機率；其餘嗆「不爽打我啊」（由 rules.callOutRoll 依種子決定）
+  tauntWindow: 3,           // 嗆聲窗口（遊戲時間）
+  huhDuration: 1.6,         // 喂錯人時對方「蛤？」＋瞪人的時間（遊戲時間）
+  pointsComply: 100,
+  pointsTauntSlap: 150,
   pointsWrong: -150,
-  pointsBonus: 50,
+  pointsBonus: 50,          // 眼明手快：只加在乖乖配合
   bonusWindow: 2,
   maxWrongSlaps: 3,
-  maxWhiteTaps: 7,
-  relocateDelay: 1.3,       // 門神被打對後，挨完巴掌（約 1–1.5 s）才離開門口
+  maxWrongCalls: 7,
+  // 選單選項（固定順序＝數字鍵 1–5）；id 對應違規 vtype
+  callOutOptions: Object.freeze([
+    Object.freeze({ id: 'backpack', text: '請手提背包' }),
+    Object.freeze({ id: 'drama', text: '請戴耳機' }),
+    Object.freeze({ id: 'door', text: '請別擋在門口' }),
+    Object.freeze({ id: 'gum', text: '請勿飲食' }),
+    Object.freeze({ id: 'yield', text: '請別逼人讓座' }),
+  ]),
+  tauntLine: '不爽打我啊',
+  huhLine: '蛤？',
+  // 畫面（main.js）：選單開著時的子彈時間倍率與真實時間上限
+  slowMo: 0.2,
+  menuMaxReal: 4,
+  relocateDelay: 1.3,       // 門神被抓到後（配合或挨完巴掌，約 1–1.5 s）才離開門口
   relocateSeatRange: 5,     // 路線 5 m 內有空的一般座位就去坐，否則找最近的走道站位
 
   // 結算（SPEC §7）

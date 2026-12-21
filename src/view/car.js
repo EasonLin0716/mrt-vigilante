@@ -1,6 +1,6 @@
 // 一節紅線車廂（座標見 docs/ARCHITECTURE.md：+z 往淡水、x ∈ [-1.45,1.45]、門中心 z = ±2.5、±7.5）。
 // export createCar(B, scene) → { colliders, seats, doorIds, setLed(text, side, en), setPlatform(side|null, station), setLight('g'|'y'|'o'|'r'), setDoors('L'|'R'|null, t 0..1),
-//   setDoor(id, t), setScenery('tunnel'|'city'|'river'), setSpeed(m/s), setTally({caught,wrongSlaps,whiteTaps}), update(dt) }
+//   setDoor(id, t), setScenery('tunnel'|'city'|'river'), setSpeed(m/s), setTally({caught,wrongSlaps,wrongCalls}), update(dt) }
 
 // Interior modelled on the Taipei Metro high-capacity cars (C371/C381): turquoise longitudinal benches on a stainless base,
 // navy priority seats (博愛座) in the end bays, glass windbreaks with yellow stanchions at every door-side bench end,
@@ -421,13 +421,13 @@ export function createCar(B, scene) {
   boardMat.diffuseTexture = board; boardMat.emissiveColor.set(.45, .45, .45); boardMat.specularColor.set(0, 0, 0);
   box('frame', -1.0, 1.0, GANG_H + .005, H - .005, L - .03, L - .005);
   panel('observation board', 1.9, .44, 0, (GANG_H + H) / 2, L - .038, 'F', boardMat); boardMat.zOffset = -2;
-  function setTally({ caught = {}, wrongSlaps = 0, whiteTaps = 0 } = {}) { drawBoard(board, caught, wrongSlaps, whiteTaps); }
+  function setTally({ caught = {}, wrongSlaps = 0, wrongCalls = 0 } = {}) { drawBoard(board, caught, wrongSlaps, wrongCalls); }
 
   // Merge static geometry per material.
   for (const [name, list] of statics) {
     const merged = list.length > 1 ? B.Mesh.MergeMeshes(list, true, true) : list[0];
     merged.name = 'car ' + name; merged.freezeWorldMatrix();
-    // see-through windbreak glass must not stop the slap/tap ray
+    // see-through windbreak glass must not stop the slap/call-out ray
     if (name === 'glass') { merged.isPickable = false; merged.metadata = {}; } else { merged.isPickable = true; merged.metadata = { occluder: true }; }
   }
   for (const m of Object.values(mats)) m.freeze();
@@ -546,7 +546,7 @@ function drawScenery(B, scene, kind) {
 const POSTER_TEXT = {
   backpack: { title: ['車廂擁擠時', '背包請手提'], bad: '擠的時候背在背後', good: '背在胸前或拿在手上', foot: '橘燈、紅燈時請把背包拿下來' },
   drama: { title: ['看短劇', '請戴耳機'], bad: '手機外放', good: '戴耳機看', foot: '霸總台詞請留給自己聽' },
-  door: { title: ['先下後上', '門口請讓出'], bad: '開門時擋在門口', good: '先退到門外讓人下車', foot: '被唸還嗆「乾你屁事」？下車前都能打' },
+  door: { title: ['先下後上', '門口請讓出'], bad: '開門時擋在門口', good: '先退到門外讓人下車', foot: '嗆過「乾你屁事」，門關了也能喂' },
   gum: { title: ['車廂內', '禁止飲食'], bad: '車上吃鹹酥雞', good: '封好拎著可以', foot: '香到整節車廂都知道，下車再吃' },
   yield: { title: ['優先席', '不是審判席'], bad: '站著一直逼人讓座', good: '需要座位，好好問', foot: '讓座是好意，不是義務' },
 };
@@ -569,7 +569,10 @@ function drawPoster(B, scene, kind) {
     drawPictogram(c, kind, good, x0 + 150, y0 + 150);
     c.fillStyle = '#222'; c.font = 'bold 26px "PingFang TC","Noto Sans TC",sans-serif'; c.fillText(t.bad && (good ? t.good : t.bad), x0 + 144, y0 + 272);
   }
-  c.fillStyle = '#555'; c.font = '22px "PingFang TC","Noto Sans TC",sans-serif'; c.fillText(t.foot + ' · 捷運糾察隊 宣導', W / 2, 474);
+  // 頁尾：這張的提醒＋整個遊戲的玩法（海報是唯一的規則說明，SPEC §3）；太長就縮字
+  const foot = t.foot + ' · 先喂一聲，嗆你才修正他';
+  let fs = 22; do { c.font = `${fs}px "PingFang TC","Noto Sans TC",sans-serif`; } while (c.measureText(foot).width > W - 28 && --fs > 14);
+  c.fillStyle = '#555'; c.fillText(foot, W / 2, 474);
   tex.update(); return tex;
 }
 
@@ -659,7 +662,7 @@ function drawBoard(tex, caught, wrong, white) {
     const y = 60 + i * 41; c.fillStyle = '#222'; c.font = '23px "PingFang TC","Noto Sans TC",sans-serif'; c.fillText(label, 20, y);
     c.strokeStyle = '#1d3f8f'; c.lineWidth = 5; zheng(c, 170, y - 13, caught[key] || 0, 26);
   });
-  [['打錯人', wrong, 3, 84], ['亂拍肩', white, 6, 164]].forEach(([label, n, max, y]) => {
+  [['打錯人', wrong, 3, 84], ['喂錯人', white, 6, 164]].forEach(([label, n, max, y]) => {
     c.fillStyle = '#222'; c.font = '24px "PingFang TC","Noto Sans TC",sans-serif'; c.fillText(label, 620, y); c.fillStyle = '#888'; c.fillText('/' + max, 960, y);
     c.strokeStyle = '#c0141f'; c.lineWidth = 5; zheng(c, 720, y - 16, Math.min(n, max + 1), 30);
   });

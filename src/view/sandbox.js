@@ -1,4 +1,4 @@
-// 灰盒展示：車廂 + 48 個假乘客 + 操作 + HUD，不接 src/core。拍肩會在 console 印出 id 與距離。
+// 灰盒展示：車廂 + 48 個假乘客 + 操作 + HUD，不接 src/core。按住 E／右鍵（喂）會在 console 印出 id 與距離；左鍵巴掌用簡化規則（違規者就算打對）。
 // 不匯出 API；window.__sandbox = { engine, scene, car, people, controls, hud, passengers } 方便除錯與自動測試。
 // URL：?nolock=1（免 Pointer Lock、失焦不暫停）、?debug=1（FPS／draw calls／renderer）、?touch=1（強制顯示手機操作）。
 
@@ -36,7 +36,7 @@ add({ pos: { x: .45, z: -3.6 }, heading: Math.PI * 1.2, kind: 'decoy', vtype: 'g
 add({ pos: { x: -.4, z: -9.0 }, heading: -Math.PI / 2, kind: 'violator', vtype: 'yield', look: { elder: true, nagging: true, talking: true } });
 add({ pos: { x: -1.15, z: -9.3 }, heading: Math.PI / 2, seated: true, look: { phone: 'quiet', nagged: true } });
 const blocker = add({ pos: { x: -1.1, z: -2.5 }, heading: -Math.PI / 2, kind: 'violator', vtype: 'door', door: 'L1', look: { crossArms: true } });
-const watcher = add({ pos: { x: .2, z: -3.0 }, heading: 0, turned: true });
+add({ pos: { x: .2, z: -3.0 }, heading: 0, turned: true, look: { huh: true } }); // 「蛤？」轉過來瞪人
 add({ pos: { x: -.3, z: -2.2 }, heading: Math.PI, look: { phone: 'quiet' } });
 // Seated passengers: every other seat, some with phones, buds, a 鹹酥雞 eater, a talker and someone carrying a closed bag.
 const seatLooks = [{ phone: 'quiet' }, {}, { phone: 'buds' }, { snack: 'eat' }, { talking: true }, { bag: 'front' }, { snack: 'carry' }, { phone: 'quiet' }, { bag: 'hand' }, {}];
@@ -56,29 +56,21 @@ const controls = createControls(B, scene, canvas, {
 });
 const hud = createHud(document.getElementById('hud'), { touch: controls.isTouch });
 
-// ---------- a tiny stand-in for game rules: tap → turn → 2 s window → slap ----------
-const tally = { caught: { backpack: 0, drama: 0, door: 0, gum: 0, yield: 0 }, wrongSlaps: 0, whiteTaps: 0 };
-let target = null, phase = 'none', phaseT = 0, paused = false;
-controls.onTap(hit => {
-  console.log('[tap]', hit ? `id=${hit.id} distance=${hit.distance.toFixed(2)}m` : 'nothing under crosshair');
-  if (!hit || hit.distance > 1.2 || phase !== 'none') return;
-  target = P.find(p => p.id === hit.id); phase = 'turning'; phaseT = 0;
-});
-controls.onSlap(() => {
-  if (phase !== 'window' || !target) return;
+// ---------- a tiny stand-in for game rules: 喂 just logs the target; slap anyone within 1.2 m (violator = good) ----------
+const tally = { caught: { backpack: 0, drama: 0, door: 0, gum: 0, yield: 0 }, wrongSlaps: 0, wrongCalls: 0 };
+let paused = false;
+controls.onCall(({ hit, source }) => console.log('[call]', source, hit ? `id=${hit.id} distance=${hit.distance.toFixed(2)}m` : 'nothing under crosshair'));
+controls.onSlap(hit => {
+  if (!hit || hit.distance > 1.2) return;
+  const target = P.find(p => p.id === hit.id); if (!target) return;
   const ok = target.kind === 'violator' && !target.corrected;
-  target.slapped = true;
-  hud.float(ok ? '+100' : '−150', ok ? 'good' : 'bad');
+  target.slapped = true; people.hit(target.id);
+  hud.float(ok ? '+150' : '−150', ok ? 'good' : 'bad');
   if (ok) { tally.caught[target.vtype]++; const t = target; setTimeout(() => { t.corrected = true; fix(t); }, 700); }
   else tally.wrongSlaps++;
-  car.setTally(tally); end();
+  car.setTally(tally);
 });
 function fix(p) { Object.assign(p.look, { bag: p.look.bag === 'back' ? 'hand' : p.look.bag, phone: p.look.phone === 'loud' ? 'buds' : p.look.phone, snack: p.look.snack ? 'carry' : null, crossArms: false, blockingDoor: false, dots: false, nagging: false, talking: p.vtype === 'yield' ? false : p.look.talking }); if (p.vtype === 'door') p.pos.x = -1.7; }
-function end() { if (target) target.turned = target === watcher; target = null; phase = 'none'; hud.setWindow(null); controls.setSlapReady(false); controls.setTapReady(true); }
-function stepRules(dt) {
-  if (phase === 'turning') { phaseT += dt; if (phaseT >= .5) { target.turned = true; phase = 'window'; phaseT = 0; controls.setSlapReady(true); controls.setTapReady(false); hud.showSlapHintOnce(); } }
-  else if (phase === 'window') { phaseT += dt; hud.setWindow(2 - phaseT); if (phaseT >= 2) { tally.whiteTaps++; car.setTally(tally); end(); } }
-}
 
 controls.onPause(() => { paused = true; controls.setPaused(true); const el = hud.setPaused(true); el?.addEventListener('click', resume); });
 function resume() { if (controls.isPortrait()) return; paused = false; controls.setPaused(false); hud.setPaused(false); controls.lock(); }
@@ -114,7 +106,7 @@ let debugT = 0;
 engine.runRenderLoop(() => {
   const dt = Math.min(engine.getDeltaTime() / 1000, .1);
   if (!paused) {
-    stepTimetable(dt); stepRules(dt);
+    stepTimetable(dt);
     controls.setSpeedFactor(occupancy >= 36 ? .35 : occupancy >= 24 ? .6 : 1);
     controls.update(dt); car.update(dt);
     people.sync(P, dt, controls.getPlayer());

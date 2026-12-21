@@ -1,10 +1,11 @@
 // 違規判定、計分與結算（SPEC §5、§6、§7）。全部是純函數。
 import { CONFIG, VTYPES } from './config.js';
+import { createRng } from './rng.js';
 
 export const isOnBoard = (p, t) => t >= p.enterTime && t < p.exitTime;
 
 /**
- * slap 當下是否處於違規成立狀態。
+ * 此刻是否處於違規成立狀態（喂對與否、嗆聲窗口是否還在都以此判定）。
  * ctx: { time, occupancy, phase, stationIndex, dwellT, doorSide }
  */
 export function isViolating(p, ctx, cfg = CONFIG) {
@@ -56,11 +57,22 @@ export function violationSince(p, ctx, cfg = CONFIG) {
   }
 }
 
-export function judgeSlap(p, ctx, cfg = CONFIG) {
-  if (!isViolating(p, ctx, cfg)) return { correct: false, points: cfg.pointsWrong, bonus: 0 };
+/**
+ * 喂判定（SPEC §6）：option 是選項 id（= vtype）。對方此刻正在做那一種違規才算喂對，否則是喂錯人。
+ * → { right, bonus }；bonus 是眼明手快（只在乖乖配合時加）。
+ */
+export function judgeCallOut(p, option, ctx, cfg = CONFIG) {
+  if (p.vtype !== option || !isViolating(p, ctx, cfg)) return { right: false, bonus: 0 };
   const since = violationSince(p, ctx, cfg);
-  const bonus = ctx.time - since <= cfg.bonusWindow + 1e-9 ? cfg.pointsBonus : 0;
-  return { correct: true, points: cfg.pointsCorrect + bonus, bonus };
+  return { right: true, bonus: ctx.time - since <= cfg.bonusWindow + 1e-9 ? cfg.pointsBonus : 0 };
+}
+
+/**
+ * 喂對之後配合（true）還是嗆聲（false）。純函數：只看 (seed, 乘客 id, 第幾次喂對)，用自己的亂數流，
+ * 不碰生成器的任何亂數流，既有種子的排程不變。
+ */
+export function callOutRoll(seed, id, attempt, cfg = CONFIG) {
+  return createRng(seed, `callout-${id}-${attempt}`).next() < cfg.complyChance;
 }
 
 export function titleFor(ratio, cfg = CONFIG) {
@@ -69,9 +81,10 @@ export function titleFor(ratio, cfg = CONFIG) {
 
 /**
  * 結算。分母只算到 time 為止「確實成立過」的違規者（p.intervals 為無人被抓時間線的成立區間，
- * 被打對的人一定成立過）。
+ * 被抓到的人一定成立過）。抓到 = 乖乖配合 + 嗆聲後被呼巴掌。
+ * tally：{ callOuts, complied, tauntSlaps, bonuses, wrongCalls, wrongSlaps }（缺的當 0）。
  */
-export function computeResults({ passengers, time, score, wrongSlaps, whiteTaps, ending }, cfg = CONFIG) {
+export function computeResults({ passengers, time, score, ending, ...tally }, cfg = CONFIG) {
   const byType = {};
   for (const v of VTYPES) byType[v] = { caught: 0, missed: 0, denominator: 0 };
   for (const p of passengers) {
@@ -85,10 +98,12 @@ export function computeResults({ passengers, time, score, wrongSlaps, whiteTaps,
   const caught = VTYPES.reduce((s, v) => s + byType[v].caught, 0);
   const denominator = VTYPES.reduce((s, v) => s + byType[v].denominator, 0);
   const ratio = denominator ? caught / denominator : 0;
+  const n = (k) => tally[k] ?? 0;
   return {
     ...byType,
     caught, denominator, ratio,
-    wrongSlaps, whiteTaps, score,
+    callOuts: n('callOuts'), complied: n('complied'), tauntSlaps: n('tauntSlaps'), bonuses: n('bonuses'),
+    wrongCalls: n('wrongCalls'), wrongSlaps: n('wrongSlaps'), score,
     ending,
     title: ending === 'normal' ? titleFor(ratio, cfg) : null,
   };

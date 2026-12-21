@@ -376,7 +376,7 @@ export function createPeople(B, scene) {
     }
     show(r.dots, !!look.dots);
 
-    // turn to face the player when tapped
+    // 嗆聲或「蛤？」時轉過來面向玩家（core 的 p.turned）
     r.turnAmt = mix(r.turnAmt, p.turned ? 1 : 0, ease(dt, 9));
     if (r.turnAmt > .01 && player) {
       const want = wrap(Math.atan2(player.x - p.pos.x, player.z - p.pos.z) - r.yaw);
@@ -389,7 +389,17 @@ export function createPeople(B, scene) {
       const want = wrap(Math.atan2(player.x - p.pos.x, player.z - p.pos.z) - r.yaw);
       headYaw = mix(headYaw, clamp(want, -1.3, 1.3), Math.max(0, k)); headPitch = mix(headPitch, -.12, Math.max(0, k));
     }
-    show(r.what, p.turned && r.hitT < 0 && !p.slapped);
+    // 嗆「不爽打我啊」：挺胸、下巴抬高、頭歪一邊；手空著就伸出右手勾手指「來啊」
+    if (look.taunt && r.hitT < 0) {
+      const bob = Math.sin(t * 5.2 + r.seed);
+      r.torso.rotation.x -= .08; headPitch -= .2 + .04 * bob; headRoll += .2; headYaw += .06 * bob;
+      if (!seated && !look.crossArms && !look.nagging && look.snack !== 'eat' && bag !== 'hand') {
+        const R = r.right, c = .5 + .5 * Math.sin(t * 9 + r.seed);
+        R.arm.rotation.set(-.75, .15, .35); R.forearm.rotation.set(-.9 - .5 * c, 0, -.2);
+      }
+    }
+    if (look.huh && r.hitT < 0) { headPitch -= .08; headRoll -= .18; }
+    show(r.what, !!look.huh && r.hitT < 0);
 
     // hit: head snaps sideways, red handprint stays, stars circle for a moment
     if (p.slapped && !r.wasSlapped) r.hitT = 0;

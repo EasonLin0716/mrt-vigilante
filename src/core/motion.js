@@ -1,6 +1,6 @@
 // 乘客位置的簡單運動學：站位、座位、上下車走向車門（walkSpeed m/s）、擋門角色退出車門。
 // 擋門違規者站在門口中線（layout 的 doorMid），經過那扇門的人走 enterLane/exitLane 從他兩側擠過。
-// 讓座俠：p.swap = { at, to, hero } 表示 at 起換到 to 站位（坐著的人起身走到站位、讓座俠走進座位）；換不換由 game 的 swapActive 決定（讓座俠在那之前被打對就不換）。
+// 讓座俠：p.swap = { at, to, hero } 表示 at 起換到 to 站位（坐著的人起身走到站位、讓座俠走進座位）；換不換由 game 的 swapActive 決定（讓座俠在那之前被抓到就不換）。
 // 車內走位一律經 layout 的 route()：先沿 z 退到走道帶、在走道裡走、再橫移進座位或門區，不穿過座椅、擋風玻璃與立柱。
 // 全部是時間的純函數；view 只負責插值與動畫。
 import { CONFIG } from './config.js';
@@ -78,7 +78,7 @@ export function passengerPose(p, t, stepOutActive, cfg = CONFIG, swapActive = ()
     // 最後一段橫移進座位：背對座位退進去（面向走道），不要面壁走到底再轉 180°
     if (w) return { x: w.x, z: w.z, heading: w.last && spot.type === 'seat' ? homeHeading : w.heading, seated: false, walking: true, outside: t < p.enterTime };
   }
-  // 下車（從換位後的站位出發；生成器保證換位在起身下車之前走完。門神被打對後從他移過去的位置出發，planRelocation 保證先走到）
+  // 下車（從換位後的站位出發；生成器保證換位在起身下車之前走完。門神被抓到後從他移過去的位置出發，planRelocation 保證先走到）
   if (p.exitDoor) {
     const pts = alightPath(p, p.relocate ? p.relocate.to : finalSpot(p, !!swap));
     const n = pts.length;
@@ -89,7 +89,7 @@ export function passengerPose(p, t, stepOutActive, cfg = CONFIG, swapActive = ()
       return { x: pts[n - 1].x, z: pts[n - 1].z, heading: headingOf(pts[n - 2], pts[n - 1]), seated: false, walking: false, outside: true };
     }
   }
-  // 門神被打對後離開門口：relocate.at 起沿車內路線走到 relocate.to，之後一直待在那裡（座位就坐下）
+  // 門神被抓到後離開門口：relocate.at 起沿車內路線走到 relocate.to，之後一直待在那裡（座位就坐下）
   const rl = p.relocate;
   if (rl && t >= rl.at) {
     const to = SPOTS[rl.to];
@@ -101,7 +101,7 @@ export function passengerPose(p, t, stepOutActive, cfg = CONFIG, swapActive = ()
   for (const so of p.stepOuts || []) {
     if (t < so.start || !stepOutActive(p, so)) continue;
     const d = doorPts(p.door);
-    // 站門中線的（被打對後的擋門違規者）退到門外後再往旁邊讓一步，不擋上車的人
+    // 站門中線的（被抓到後的擋門違規者）退到門外後再往旁邊讓一步，不擋上車的人
     const outPt = { x: d.platform.x, z: spot.type === 'doorMid' ? home.z + 0.9 : home.z };
     const out = [home, { x: d.edge.x, z: home.z }, outPt];
     const back = arrivalTime(so.station, cfg) + cfg.dwellPhases.boardEnd - pathLength(out) / v;

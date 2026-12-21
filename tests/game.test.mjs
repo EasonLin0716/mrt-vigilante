@@ -7,7 +7,9 @@ import { isViolating, isDoorBlocking } from '../src/core/rules.js';
 import { occupancyAt } from '../src/core/generator.js';
 
 const stepTo = (g, t) => { if (t > g.state.time) g.step(t - g.state.time); assert.ok(Math.abs(g.state.time - t) < 1e-6); };
-const tapAndSlap = (g, id) => { assert.ok(g.tap(id, 1).ok); g.step(0.5); return g.slap(); };
+// 判定時機的測試用 complyChance 1：唸對一定乖乖配合（+100／+150），唸錯＝亂唸（result 'wrong'）
+const G = (seed) => createGame({ seed, config: { complyChance: 1 } });
+const callRight = (g, id) => g.callOut(id, g.plan.passengers[id].vtype, 1);
 /** 在時刻 t 前後找一位目前在車上、不是違規者的乘客 */
 const innocentAt = (g, exclude = new Set()) =>
   g.passengers.find((p) => p.kind !== 'violator' && !exclude.has(p.id) && g.state.time >= p.enterTime && g.state.time + 1 < p.exitTime);
@@ -64,46 +66,24 @@ test('rules 的即時判定與生成器的成立區間一致（200 種子，取�
   }
 });
 
-test('拍肩：距離 > 1.2 失敗、同時只能拍一人、0.5 s 後轉頭、2 s 窗口', () => {
-  const g = createGame({ seed: 3 });
-  g.step(1);
-  const [a, b] = g.passengers;
-  assert.equal(g.tap(a.id, 1.21).ok, false);
-  assert.equal(g.tap(a.id, 1.2).ok, true);
-  assert.equal(g.tap(b.id, 0.5).reason, 'busy');
-  assert.equal(g.slap().ok, false, '轉頭前不能打');
-  g.step(0.49);
-  assert.equal(g.state.tapPhase, 'turning');
-  g.step(0.01);
-  assert.equal(g.state.tapPhase, 'window');
-  assert.ok(a.turned);
-  assert.equal(g.state.windowLeft, 2);
-  g.step(1.99);
-  assert.equal(g.state.tapPhase, 'window');
-  g.step(0.01);
-  assert.equal(g.state.tapPhase, 'none');
-  assert.equal(g.state.whiteTaps, 1);
-  assert.ok(g.drainEvents().some((e) => e.type === 'whiteTap'));
-});
-
-test('擋門判定：他那側開門後 1.5 s、4.0 s（下車已結束但門未關）打對；還沒被抱怨過時門關上後、另一側開門時打錯', () => {
+test('擋門判定：他那側開門後 1.5 s、4.0 s（下車已結束但門未關）唸對；還沒被抱怨過時門關上後、另一側開門時唸算亂唸', () => {
   const g0 = createGame({ seed: 5 });
   const door = g0.plan.passengers.find((p) => p.kind === 'violator' && p.vtype === 'door');
   const [s, e] = door.intervals[0];
   const D = s - 0.3;
   assert.equal(e, D + 5, '成立到關門（開門後 5 s）');
-  const slapAt = (t) => { const g = createGame({ seed: 5 }); stepTo(g, t - 0.5); const r = tapAndSlap(g, door.id); return { g, r }; };
+  const slapAt = (t) => { const g = G(5); stepTo(g, t); const r = callRight(g, door.id); return { g, r }; };
   {
     const { g, r } = slapAt(D + 1.5);
     assert.equal(g.state.dwellT, 1.5);
-    assert.equal(r.correct, true);
-    assert.equal(r.points, 150, '開門 0.3 s 起算，1.2 s 內打對 +50');
+    assert.equal(r.result, 'comply');
+    assert.equal(r.points, 150, '開門 0.3 s 起算，1.2 s 內唸對 +50');
   }
   {
     const { g, r } = slapAt(D + 4.0);
     assert.equal(g.state.dwellT, 4.0);
     assert.ok(g.state.dwellT > g.config.dwellPhases.alightEnd, '下車已結束');
-    assert.equal(r.correct, true);
+    assert.equal(r.result, 'comply');
     assert.equal(r.points, 100, '超過 2 s 不加分');
   }
   {
@@ -112,8 +92,9 @@ test('擋門判定：他那側開門後 1.5 s、4.0 s（下車已結束但門未
     assert.ok(door.grudgeFrom > t);
     const { g, r } = slapAt(t);
     assert.equal(g.state.phase, 'run', '門已關上、行駛中');
-    assert.equal(r.correct, false);
-    assert.equal(r.points, -150);
+    assert.equal(r.result, 'wrong');
+    assert.equal(r.points, 0, '亂唸不扣分');
+    assert.equal(g.state.wrongCalls, 1);
   }
   // 另一側開門：找一位車上期間遇到對側開門的擋門違規者
   let found = false;
@@ -122,15 +103,15 @@ test('擋門判定：他那側開門後 1.5 s、4.0 s（下車已結束但門未
     for (const p of h.plan.passengers.filter((x) => x.kind === 'violator' && x.vtype === 'door')) {
       let k = p.boardIndex + 1;
       while (k < p.alightIndex && doorSideOf(k) === p.door[0]) k++;
-      if (k >= p.alightIndex || !(arrivalTime(k) + 1.0 < p.grudgeFrom)) continue; // 被抱怨過之後就一直可打，這裡要找抱怨之前的
+      if (k >= p.alightIndex || !(arrivalTime(k) + 1.5 < p.grudgeFrom)) continue; // 被抱怨過之後就一直可打，這裡要找抱怨之前的
 
       found = true;
-      const g = createGame({ seed });
-      stepTo(g, arrivalTime(k) + 1.0);
-      const r = tapAndSlap(g, p.id);
+      const g = G(seed);
+      stepTo(g, arrivalTime(k) + 1.5);
+      const r = callRight(g, p.id);
       assert.equal(g.state.phase, 'dwell');
       assert.notEqual(g.state.doorSide, p.door[0]);
-      assert.equal(r.correct, false, `seed ${seed} 另一側開門`);
+      assert.equal(r.result, 'wrong', `seed ${seed} 另一側開門`);
       break;
     }
   }
@@ -194,7 +175,7 @@ test('開局違規者：1,000 種子 t=0 恰有一名外放短劇違規成立，
   }
 });
 
-test('背包判定（整局）：在橘燈區間打對，掉回黃燈後打錯', () => {
+test('背包判定（整局）：在橘燈區間唸對，掉回黃燈後唸算亂唸', () => {
   let found = false;
   for (let seed = 0; seed < 200 && !found; seed++) {
     const g0 = createGame({ seed });
@@ -202,76 +183,64 @@ test('背包判定（整局）：在橘燈區間打對，掉回黃燈後打錯',
       const [s, e] = bp.intervals[0];
       if (!(e + 1.5 < bp.exitTime && occupancyAt(g0.plan, e) < 24 && occupancyAt(g0.plan, e + 0.5) < 24)) continue;
       found = true;
-      const g = createGame({ seed });
+      const g = G(seed);
       stepTo(g, s + 0.1);
       assert.ok(g.state.occupancy >= 24);
-      assert.equal(tapAndSlap(g, bp.id).correct, true);
+      assert.equal(callRight(g, bp.id).result, 'comply');
       assert.equal(g.passengers.find((p) => p.id === bp.id).look.bag, 'hand');
-      const g2 = createGame({ seed });
-      stepTo(g2, e);
-      const r = tapAndSlap(g2, bp.id);
+      const g2 = G(seed);
+      stepTo(g2, e + 0.5);
+      const r = callRight(g2, bp.id);
       assert.ok(g2.state.occupancy < 24);
-      assert.equal(r.correct, false);
+      assert.equal(r.result, 'wrong');
       break;
     }
   }
   assert.ok(found, '找不到掉回黃燈仍在車上的背包違規者');
 });
 
-test('白拍包含拍到違規者卻猶豫沒打；之後仍可再拍再打', () => {
-  const g0 = createGame({ seed: 21 });
-  const v = g0.plan.passengers.find((p) => p.kind === 'violator' && p.vtype === 'gum');
-  const g = createGame({ seed: 21 });
-  stepTo(g, v.violationStart + 1);
-  assert.ok(g.tap(v.id, 1).ok);
-  g.step(2.5);
-  assert.equal(g.state.whiteTaps, 1);
-  assert.equal(g.state.tapPhase, 'none');
-  assert.equal(g.plan.passengers[v.id].corrected, false);
-  assert.equal(tapAndSlap(g, v.id).correct, true);
-  assert.equal(g.state.whiteTaps, 1);
-});
-
-test('違規起點：吃鹹酥雞（gum）／短劇開始前打算錯；開始後 1.9 s 內打對 +150', () => {
+test('違規起點：吃鹹酥雞（gum）／短劇開始前唸算亂唸；開始後 1.9 s 內唸對 +150', () => {
   for (const vtype of ['gum', 'drama']) {
     const g0 = createGame({ seed: 21 });
     const v = g0.plan.passengers.find((p) => p.kind === 'violator' && p.vtype === vtype && !p.opener);
     {
-      const g = createGame({ seed: 21 });
-      stepTo(g, v.violationStart - 1.0);
-      const r = tapAndSlap(g, v.id);
-      assert.equal(r.correct, false, `${vtype} 起點前`);
-      assert.equal(r.points, -150);
+      const g = G(21);
+      stepTo(g, v.violationStart - 0.5);
+      const r = callRight(g, v.id);
+      assert.equal(r.result, 'wrong', `${vtype} 起點前`);
+      assert.equal(r.points, 0);
     }
     {
-      const g = createGame({ seed: 21 });
-      stepTo(g, v.violationStart + 1.4);
-      const r = tapAndSlap(g, v.id);
-      assert.equal(g.state.time - v.violationStart <= 1.9 + 1e-9, true);
-      assert.equal(r.correct, true, `${vtype} 起點後`);
+      const g = G(21);
+      stepTo(g, v.violationStart + 1.9);
+      const r = callRight(g, v.id);
+      assert.equal(r.result, 'comply', `${vtype} 起點後`);
       assert.equal(r.points, 150);
       assert.equal(g.state.score, 150);
       assert.equal(g.state.caught[vtype], 1);
+      assert.equal(g.state.bonuses, 1);
       const ev = g.drainEvents();
       assert.ok(ev.some((e) => e.type === 'violationStart' && e.id === v.id));
-      assert.ok(ev.some((e) => e.type === 'slapOk') && ev.some((e) => e.type === 'corrected'));
+      assert.ok(ev.some((e) => e.type === 'comply') && ev.some((e) => e.type === 'corrected'));
     }
     {
-      const g = createGame({ seed: 21 });
+      const g = G(21);
       stepTo(g, v.violationStart + 3);
-      assert.equal(tapAndSlap(g, v.id).points, 100, '超過 2 s 不加分');
+      assert.equal(callRight(g, v.id).points, 100, '超過 2 s 不加分');
     }
   }
 });
 
-test('改正後再打：打對的人再被打一次算打錯', () => {
+test('改正後再唸算亂唸、再打算打錯', () => {
   const g0 = createGame({ seed: 21 });
   const v = g0.plan.passengers.find((p) => p.kind === 'violator' && p.vtype === 'gum');
-  const g = createGame({ seed: 21 });
+  const g = G(21);
   stepTo(g, v.violationStart + 1);
-  assert.equal(tapAndSlap(g, v.id).correct, true);
+  assert.equal(callRight(g, v.id).result, 'comply');
   g.step(0.5);
-  const r = tapAndSlap(g, v.id);
+  assert.equal(callRight(g, v.id).result, 'wrong');
+  assert.equal(g.state.wrongCalls, 1);
+  const r = g.slap(v.id, 1);
   assert.equal(r.correct, false);
   assert.equal(g.state.wrongSlaps, 1);
   assert.equal(g.state.score, 150 - 150);
@@ -284,8 +253,9 @@ test('失敗條件：打錯第 3 人觸發結局 A', () => {
   for (let i = 0; i < 3; i++) {
     const p = innocentAt(g, used);
     used.add(p.id);
-    const r = tapAndSlap(g, p.id);
+    const r = g.slap(p.id, 1);
     assert.equal(r.correct, false);
+    assert.equal(r.points, -150);
     if (i < 2) assert.equal(g.state.ending, null);
   }
   assert.equal(g.state.ending, 'A');
@@ -294,30 +264,37 @@ test('失敗條件：打錯第 3 人觸發結局 A', () => {
   assert.equal(r.ending, 'A');
   assert.equal(r.title, null);
   assert.equal(r.wrongSlaps, 3);
-  assert.equal(g.tap(g.passengers[0].id, 1).ok, false);
+  assert.equal(r.score, -450);
+  assert.equal(g.callOut(g.passengers[0].id, 'backpack', 1).ok, false);
+  assert.equal(g.slap(g.passengers[0].id, 1).ok, false);
 });
 
-test('失敗條件：第 6 次白拍不觸發，第 7 次白拍觸發結局 B', () => {
+test('失敗條件：第 6 次亂唸不觸發，第 7 次亂唸觸發結局 B；亂唸不扣分', () => {
   const g = createGame({ seed: 4 });
   g.step(30);
   for (let i = 1; i <= 7; i++) {
     const p = innocentAt(g);
-    assert.ok(g.tap(p.id, 1).ok);
-    g.step(2.5);
-    assert.equal(g.state.whiteTaps, i);
+    const r = g.callOut(p.id, 'drama', 1);
+    assert.equal(r.result, 'wrong');
+    assert.equal(g.state.wrongCalls, i);
     if (i === 6) assert.equal(g.state.ending, null, '第 6 次不觸發');
     g.step(0.3);
   }
   assert.equal(g.state.ending, 'B');
-  assert.equal(g.results().title, null);
+  assert.equal(g.state.score, 0);
+  const r = g.results();
+  assert.equal(r.title, null);
+  assert.equal(r.wrongCalls, 7);
+  assert.equal(r.callOuts, 7);
 });
 
-test('拍完接著打的不算白拍；moveSpeedFactor 依人數', () => {
+test('直接打不算亂唸；moveSpeedFactor 依人數', () => {
   const g = createGame({ seed: 4 });
   g.step(30);
-  tapAndSlap(g, innocentAt(g).id);
+  g.slap(innocentAt(g).id, 1);
   g.step(3);
-  assert.equal(g.state.whiteTaps, 0);
+  assert.equal(g.state.wrongCalls, 0);
+  assert.equal(g.state.wrongSlaps, 1);
   const f = g.moveSpeedFactor();
   assert.ok(f > 0 && f <= 1);
   const expect = 1 - (1 - 0.35) * Math.min(1, g.state.occupancy / 36);

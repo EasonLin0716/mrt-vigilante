@@ -8,7 +8,9 @@ import { createGame } from '../src/core/game.js';
 import { arrivalTime, departTime, doorSideOf } from '../src/core/schedule.js';
 
 const stepTo = (g, t) => { if (t > g.state.time) g.step(t - g.state.time); assert.ok(Math.abs(g.state.time - t) < 1e-6); };
-const tapAndSlap = (g, id) => { assert.ok(g.tap(id, 1).ok); g.step(0.5); return g.slap(); };
+// 唸他「請別擋在門口」（這些測試用 complyChance 1：唸對一定乖乖配合）
+const G = (seed) => createGame({ seed, config: { complyChance: 1 } });
+const callRight = (g, id) => g.callOut(id, 'door', 1);
 const blockersOf = (plan) => plan.passengers.filter((p) => p.kind === 'violator' && p.vtype === 'door');
 /** 他在車上期間「他那一側開門」的站 */
 const dwellsOf = (p) => { const out = []; for (let k = p.boardIndex + 1; k < p.alightIndex; k++) if (doorSideOf(k) === p.door[0]) out.push(k); return out; };
@@ -45,7 +47,7 @@ test('回嗆時刻：每句抱怨之後 0.6–0.9 s 回一句「乾你屁事」�
   assert.equal(g.passengers.find((x) => x.id === p.id).look.say, null, '說完就收');
 });
 
-test('可打期間：還沒被抱怨過、門關著打錯 −150；被抱怨過之後門關著打對 +100（不加分）、之後再開門守門重新起算 +50', () => {
+test('可唸期間：還沒被抱怨過、門關著唸他算亂唸；被抱怨過之後門關著唸對 +100（不加分）、之後再開門守門重新起算 +50', () => {
   let before = 0, after = 0, later = 0;
   for (let seed = 0; seed < 40; seed++) {
     const plan = generatePlan(seed);
@@ -53,35 +55,35 @@ test('可打期間：還沒被抱怨過、門關著打錯 −150；被抱怨過�
       // 上車後第一段行駛中：門關著、還沒有人抱怨過他
       const t0 = departTime(p.boardIndex) + 5;
       if (t0 + 0.5 < p.grudgeFrom) {
-        const g = createGame({ seed }); stepTo(g, t0);
+        const g = G(seed); stepTo(g, t0 + 0.5);
         assert.equal(g.passengers.find((x) => x.id === p.id).look.crossArms, false, '還沒被抱怨、門關著：沒有抱胸');
-        const r = tapAndSlap(g, p.id);
+        const r = callRight(g, p.id);
         assert.equal(g.state.phase, 'run');
-        assert.equal(r.correct, false, `seed ${seed} #${p.id} 還沒被抱怨就打`);
-        assert.equal(r.points, -150);
+        assert.equal(r.result, 'wrong', `seed ${seed} #${p.id} 還沒被抱怨就唸`);
+        assert.equal(g.state.wrongCalls, 1);
         before++;
       }
       // 第一句抱怨那次開門之後的行駛中：門關著，仍然可打
       const k = p.grudgeFrom != null && plan.passengers.find((o) => o.doorSay?.blocker === p.id && o.doorSay.t0 === p.grudgeFrom).doorSay.station;
       const t1 = k && departTime(k) + 4;
       if (k && t1 + 0.5 < p.exitTime) {
-        const g = createGame({ seed }); stepTo(g, t1);
+        const g = G(seed); stepTo(g, t1 + 0.5);
         assert.equal(g.passengers.find((x) => x.id === p.id).look.crossArms, true, '被抱怨過：門關著也抱胸');
         assert.equal(g.passengers.find((x) => x.id === p.id).look.dots, false, '門關著沒有「……」');
-        const r = tapAndSlap(g, p.id);
+        const r = callRight(g, p.id);
         assert.equal(g.state.phase, 'run');
-        assert.equal(r.correct, true, `seed ${seed} #${p.id} 被抱怨後門關著`);
+        assert.equal(r.result, 'comply', `seed ${seed} #${p.id} 被抱怨後門關著`);
         assert.equal(r.points, 100, '門關著一定超過 2 s，不加分');
         after++;
         g.step(0.5);
-        assert.equal(tapAndSlap(g, p.id).correct, false, '改正後不再可打');
+        assert.equal(callRight(g, p.id).result, 'wrong', '改正後再唸算亂唸');
       }
       // 被抱怨之後的下一次守門：開門 0.3 s 起重新起算眼明手快
       const next = k && dwellsOf(p).find((j) => j > k);
       if (next) {
-        const g = createGame({ seed }); stepTo(g, arrivalTime(next) + 0.3 + 1.0 - 0.5);
-        const r = tapAndSlap(g, p.id);
-        assert.equal(r.correct, true);
+        const g = G(seed); stepTo(g, arrivalTime(next) + 0.3 + 1.0);
+        const r = callRight(g, p.id);
+        assert.equal(r.result, 'comply');
         assert.equal(r.points, 150, `seed ${seed} #${p.id} 下一次守門重新起算`);
         later++;
       }

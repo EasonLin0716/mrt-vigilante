@@ -1,7 +1,8 @@
 // Web Audio（SPEC §8）：AudioContext 在「上車」按下時才建立。短劇外放以 PannerNode 掛在手機位置；
 // 啪、嘖、關門警示、行駛低頻噪音、到站提示音全部程式合成；到站廣播讀 audio/announce/manifest.json，四語都在才依序播放，否則播提示音。
 // export createAudio({ base }) → { unlock(), setPaused(b), setListener(pos, forward), syncDrama([{id, pos}]), stopAll(),
-//   setSpeed(mps), slap(), tsk(), doorWarning(), ding(), chime(), announce(code) }
+//   setSpeed(mps), setRate(k), whoosh(slow), slap(), tsk(), doorWarning(), ding(), chime(), announce(code) }
+// setRate(k)：子彈時間時外放短劇與行駛聲的播放速率（音高跟著降），1 = 正常。
 // 座標：Babylon 為左手系、Web Audio 為右手系，傳進來的位置與方向一律把 z 取負。
 
 const DRAMA_LINES = 12;
@@ -10,7 +11,7 @@ export function createAudio({ base = './audio' } = {}) {
   let ctx = null, master = null, rumble = null, rumbleGain = null, noiseBuf = null;
   const drama = new Map(); // id → { panner, gain, src, timer }
   const buffers = []; let manifest = null;
-  let announcing = false;
+  let announcing = false, rate = 1;
 
   function unlock() {
     if (ctx) { ctx.resume?.(); return; }
@@ -62,6 +63,7 @@ export function createAudio({ base = './audio' } = {}) {
     const d = drama.get(id); if (!d || !ctx) return;
     if (!buffers.length) { d.timer = setTimeout(() => playLine(id), 500); return; }
     const src = ctx.createBufferSource(); src.buffer = buffers[(Math.random() * buffers.length) | 0];
+    src.playbackRate.value = rate;
     src.connect(d.gain); d.src = src;
     src.onended = () => { if (drama.get(id) === d) d.timer = setTimeout(() => playLine(id), 250 + Math.random() * 600); };
     src.start();
@@ -108,6 +110,20 @@ export function createAudio({ base = './audio' } = {}) {
     },
     stopAll() { for (const id of [...drama.keys()]) stopDrama(id); if (rumbleGain) rumbleGain.gain.value = 0; },
     setSpeed(v) { if (rumbleGain) rumbleGain.gain.setTargetAtTime(.05 + Math.min(1, v / 16) * .35, now(), .3); },
+    setRate(k) {
+      if (!ctx || Math.abs(k - rate) < .01) return;
+      rate = k; const t = now();
+      for (const d of drama.values()) d.src?.playbackRate.setTargetAtTime(k, t, .04);
+      rumble?.playbackRate.setTargetAtTime(k, t, .04);
+    },
+    /** 子彈時間進出：一聲往下（slow）或往上的濾波噪音掃頻。 */
+    whoosh(slow) {
+      if (!ctx) return; const t = now(), src = ctx.createBufferSource(); src.buffer = noiseBuf;
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 2.5;
+      f.frequency.setValueAtTime(slow ? 2400 : 500, t); f.frequency.exponentialRampToValueAtTime(slow ? 300 : 2200, t + .28);
+      const g = ctx.createGain(); env(g, t, slow ? .5 : .3, .02, .3);
+      src.connect(f).connect(g).connect(master); src.start(t, Math.random()); src.stop(t + .4);
+    },
     slap() { if (!ctx) return; const t = now(); noise(t, .12, { type: 'highpass', freq: 900, peak: 1, decay: .12 }); noise(t, .2, { type: 'lowpass', freq: 400, peak: .7, decay: .18 }); },
     /** 「嘖」：短促的齒間吸氣聲。 */
     tsk() { if (!ctx) return; const t = now(); noise(t, .05, { type: 'bandpass', freq: 3800, q: 3, peak: .9, attack: .002, decay: .05 }); noise(t + .07, .04, { type: 'bandpass', freq: 3200, q: 3, peak: .5, attack: .002, decay: .04 }); },

@@ -435,6 +435,8 @@ export function createPeople(B, scene) {
     // 讓座俠：右手伸向前下方、指著坐在優先席的人（pose() 讓它一下一下地戳）；左手握拳叉在腰後
     point: { wrist: [.06, -.1, .46], palm: [-.2, -1, .1], fingers: [-.15, -.35, 1], pole: [.6, -1, -.2] },
     backFist: { wrist: [.16, -.42, -.12], palm: [-1, 0, .2], fingers: [0, -1, 0], pole: [.4, -.4, -1] },
+    // 嗆「不爽打我啊」：右手伸到胸前偏外、掌心朝上，手指一勾一勾「來啊」（pose() 動 fingers）
+    beckon: { wrist: [.1, -.1, .36], palm: [-.1, 1, .1], fingers: [-.1, .2, 1], pole: [.6, -1, -.3] },
   };
   // the object in the hand: centre = along·a + out·n + thumb·t (model units, wrist origin); its top turns PHI from the fingers towards the thumb
   // face: elevation of the screen normal (rad); 50° up = the phone tilted ~40° from vertical towards the eyes
@@ -674,7 +676,7 @@ export function createPeople(B, scene) {
     }
     show(r.dots, !!look.dots);
 
-    // turn to face the player when tapped
+    // 嗆聲或「蛤？」時轉過來面向玩家（core 的 p.turned）
     r.turnAmt = mix(r.turnAmt, p.turned ? 1 : 0, ease(dt, 9));
     if (r.turnAmt > .01 && player) {
       const want = wrap(Math.atan2(player.x - p.pos.x, player.z - p.pos.z) - r.yaw);
@@ -686,7 +688,19 @@ export function createPeople(B, scene) {
       const want = wrap(Math.atan2(player.x - p.pos.x, player.z - p.pos.z) - r.yaw);
       headYaw = mix(headYaw, clamp(want, -1.3, 1.3), Math.max(0, k)); headPitch = mix(headPitch, -.12, Math.max(0, k));
     }
-    show(r.what, p.turned && r.hitT < 0 && !p.slapped);
+    // 嗆「不爽打我啊」：挺胸、下巴抬高、頭歪一邊，臉湊過來給你打；手空著就伸出右手勾手指「來啊」（抱胸的門神維持抱胸）
+    if (look.taunt && r.hitT < 0) {
+      const bob = Math.sin(t * 5.2 + r.seed);
+      P.torso.x -= .1; headPitch -= .2 + .04 * bob; headRoll += .2; headYaw += .06 * bob;
+      if (!seated && !look.crossArms && !look.nagging && look.snack !== 'eat' && !(bag === 'hand')) {
+        const g = HOLD.beckon, c = .5 + .5 * Math.sin(t * 9 + r.seed);
+        g.fingers[1] = .2 + .9 * c; g.fingers[2] = 1 - .8 * c;
+        P.ik.R = g; P.ikDrop.R = 0;
+      }
+    }
+    // 「蛤？」：頭往後一縮、歪頭，頭上冒問號
+    if (look.huh && r.hitT < 0) { headPitch -= .08; headRoll -= .18; P.torso.x -= .04; }
+    show(r.what, !!look.huh && r.hitT < 0);
 
     // hit: head snaps sideways, the upper body rocks, a red handprint stays, stars circle for a moment
     if (p.slapped && !r.wasSlapped) r.hitT = 0;
@@ -780,9 +794,10 @@ export function createPeople(B, scene) {
         const dx = p.pos.x - cam.pos.x, dz = p.pos.z - cam.pos.z, d = Math.hypot(dx, dz);
         r.camD = Math.hypot(d, 1.6 - (p.seated ? 1.2 : 1.5));
         const behind = d > 1.5 && (dx * cam.dir.x + dz * cam.dir.z) < -.2 * d;
-        const busy = p.turned || p.slapped && r.hitT >= 0 || r.fixT >= 0 || r.glareT > 0;
+        const busy = p.turned || p.slapped && r.hitT >= 0 || r.fixT >= 0 || r.glareT > 0; // p.turned 涵蓋嗆聲與「蛤？」
         const lk = p.look || {}, key = (seated ? 1 : 0) | (lk.blockingDoor ? 2 : 0) | (lk.snack === 'eat' ? 4 : lk.snack ? 8192 : 0) | (lk.crossArms ? 4096 : 0) | (lk.gesturing ? 8 : 0)
-          | (PHONE_KEY[lk.phone] || 0) << 4 | (BAG_KEY[lk.bag] || 0) << 7 | (lk.nagging ? 512 : 0) | (lk.nagged ? 1024 : 0) | (lk.say ? 2048 : 0);
+          | (PHONE_KEY[lk.phone] || 0) << 4 | (BAG_KEY[lk.bag] || 0) << 7 | (lk.nagging ? 512 : 0) | (lk.nagged ? 1024 : 0) | (lk.say ? 2048 : 0)
+          | (lk.taunt ? 16384 : 0) | (lk.huh ? 32768 : 0);
         if (key !== r.key) { r.key = key; r.fresh = true; } // a new stance never waits for a throttled frame
         if (r.fresh || busy || dt === 0 || !((d > 7 || behind) && (frame + r.slot) % 3)) { pose(r, p, r.acc, player); r.acc = 0; r.fresh = false; }
       }
