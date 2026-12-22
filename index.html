@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#1a1214">
   <link rel="icon" href="data:,">
   <title>捷運糾察隊</title>
-  <link rel="stylesheet" href="./style.css?v=20261222f">
+  <link rel="stylesheet" href="./style.css?v=20261222h">
 </head>
 <body>
   <canvas id="scene" aria-label="捷運車廂第一人稱畫面"></canvas>
@@ -23,11 +23,11 @@
   <div id="portrait" class="portrait" hidden>請把手機轉成橫向</div>
   <div id="loading" class="loading">車廂準備中…</div>
   <script src="./vendor/babylon-8.0.0.js"></script>
-  <script src="./vendor/babylon.glTF2FileLoader-8.0.0.min.js?v=20261222f"></script>
+  <script src="./vendor/babylon.glTF2FileLoader-8.0.0.min.js?v=20261222h"></script>
   <script data-entry="main">
     // 快取：所有模組經 import map 帶同一個版號（改程式後只要改 V）。core 內部的相對 import 也會被對應到。
     (() => {
-      const V = '20261222f', entry = document.currentScript.dataset.entry;
+      const V = '20261222h', entry = document.currentScript.dataset.entry;
       const files = ['main', 'core/config', 'core/crowd', 'core/game', 'core/generator', 'core/guard', 'core/layout', 'core/motion', 'core/prank', 'core/rng', 'core/rules', 'core/schedule', 'core/stations',
         'view/ads', 'view/audio', 'view/callmenu', 'view/car', 'view/controls', 'view/hud', 'view/people', 'view/person-models', 'view/person-models-gltf', 'view/props', 'view/sandbox', 'view/screens'];
       const imports = {}; for (const f of files) imports[`./src/${f}.js`] = `./src/${f}.js?v=${V}`;

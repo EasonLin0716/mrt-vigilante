@@ -233,7 +233,7 @@ export function createPeople(B, scene) {
     return r;
   }
   const setParent = (m, p) => { if (m.parent !== p) m.parent = p; };
-  const show = (m, on) => { if (m.isEnabled() !== on) m.setEnabled(on); };
+  const show = (m, on) => { if (m.isEnabled(false) !== on) m.setEnabled(on); }; // 只看自己的旗標：rig 回收時 root 是關的，isEnabled() 會因祖先而回 false，藏不掉配件
 
   function pose(r, p, dt, player) {
     const look = p.look || {}, seated = !!p.seated;

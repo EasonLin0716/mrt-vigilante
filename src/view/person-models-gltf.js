@@ -423,7 +423,7 @@ export function createPeople(B, scene) {
     return r;
   }
   const setParent = (m, p) => { if (m.parent !== p) m.parent = p; };
-  const show = (m, on) => { if (m.isEnabled() !== on) m.setEnabled(on); };
+  const show = (m, on) => { if (m.isEnabled(false) !== on) m.setEnabled(on); }; // 只看自己的旗標：rig 回收時 root 是關的，isEnabled() 會因祖先而回 false，藏不掉配件
   // 保全的帽子與字牌：只有當上保全的那個 rig 才建（不在預先建好的 72 個人身上各放一份）；rig 回收給一般乘客時藏起來
   function guardKit(r, on) {
     if (!on) { if (r.kit) for (const m of r.kit) show(m, false); return; }

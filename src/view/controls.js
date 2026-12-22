@@ -4,9 +4,9 @@
 //     onCall(cb({ hit:{id,distance}|null, source:'key'|'mouse'|'touch' })), onCallEnd(cb(source)), onSlap(cb(hit|null)), onPause(cb),
 //     onMenuKey(cb(i 0–4)), onMenuMove(cb(steps ±1)), onMenuPick(cb()), setMenuOpen(b), setSlapReady('ready'|'reach'|''), setCallReady(b),
 //     setButtons({ call, slap })（手機兩顆鈕的字）, setCallCooldown(frac 0..1, text)（左邊那顆鈕的倒數環；《捷運搗蛋鬼》的「吃」）,
-//     setSwingMode(b), onFlick(cb({ dir, yaw0, source })), spin(toYaw, dur), spinning }
+//     setSwingMode(b), onFlick(cb({ dir, yaw0, source })), spin(toYaw, dur, backYaw), spinning }
 // 《捷運搗蛋鬼》的轉身甩包（setSwingMode(true) 才有）：視角水平轉得夠快（FLICK_WINDOW 內累積超過門檻，滑鼠與手機各一個門檻）就發 onFlick，
-//   dir = +1 往右轉、−1 往左轉，yaw0 = 這一甩開始前（視窗起點）的朝向；spin(toYaw, dur) 讓視角 ease-out 轉到 toYaw，轉的期間不吃水平的視角輸入。
+//   dir = +1 往右轉、−1 往左轉，yaw0 = 這一甩開始前（視窗起點）的朝向；spin(toYaw, dur, backYaw) 讓視角 ease-out 轉到 toYaw，有 backYaw 時停 0.12 s 再自動轉回；整段不吃水平的視角輸入。
 // onCall 的 source：'key'（E）、'mouse'（右鍵）、'touch'（喂鈕）、'hold'（手機長按乘客）。opts.walkSpeed 預設 6 m/s（core 的 CONFIG.playerSpeed）。
 // 喂選單開著時（setMenuOpen(true)）：玩家不能移動、視角不動；Pointer Lock 下滑鼠上下移動／滾輪切換選項、左鍵確定（不會變成巴掌），數字鍵 1–5 直接選。
 
@@ -114,6 +114,7 @@ export function createControls(B, scene, canvas, opts = {}) {
 
   // 轉身甩包：快甩偵測與 ease-out 轉身
   let swingMode = false, spin = null, flickRest = 0;
+  const SPIN_HOLD = .12, SPIN_BACK = .35; // 甩完停 0.12 s，再花 0.35 s 自動轉回原本的朝向
   const flickLog = []; // [{ t, dx }]：最近的水平轉動
   function turn(dx, dy, source = null) {
     if (!spin) player.yaw += dx; // 轉身中不吃水平輸入（否則會轉過頭）
@@ -203,11 +204,13 @@ export function createControls(B, scene, canvas, opts = {}) {
 
   function update(dt) {
     const px0 = player.x, pz0 = player.z;
-    if (spin) { // 轉身甩包：ease-out（cubic）轉到 spin.to
-      spin.t = Math.min(spin.dur, spin.t + dt);
-      const u = spin.t / spin.dur, k = 1 - (1 - u) ** 3;
-      player.yaw = spin.from + (spin.to - spin.from) * k;
-      if (spin.t >= spin.dur) spin = null;
+    if (spin) { // 轉身甩包：ease-out（cubic）轉到 spin.to，停一下，再 ease-in-out 轉回 spin.back
+      spin.t += dt;
+      const { dur } = spin, tHold = dur + SPIN_HOLD, tEnd = tHold + SPIN_BACK;
+      if (spin.t < dur) { const u = spin.t / dur, k = 1 - (1 - u) ** 3; player.yaw = spin.from + (spin.to - spin.from) * k; }
+      else if (spin.back == null || spin.t < tHold) player.yaw = spin.to;
+      else if (spin.t < tEnd) { const u = (spin.t - tHold) / SPIN_BACK, k = u < .5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2; player.yaw = spin.to + (spin.back - spin.to) * k; }
+      if (spin.t >= (spin.back == null ? dur : tEnd)) { if (spin.back != null) player.yaw = spin.back; spin = null; }
     }
     if (!paused && !menuOpen) {
       const ks = .9 * dt;
@@ -255,7 +258,7 @@ export function createControls(B, scene, canvas, opts = {}) {
     setSwingMode(b) { swingMode = !!b; flickLog.length = 0; spin = null; },
     onFlick: f => listeners.flick.push(f),
     /** 轉身：視角在 dur 秒內 ease-out 轉到 toYaw（隨 update(dt) 推進，dt = 0 時停住）。 */
-    spin(toYaw, dur = .25) { spin = { from: player.yaw, to: toYaw, t: 0, dur }; flickLog.length = 0; },
-    get spinning() { return !!spin; },
+    spin(toYaw, dur = .25, backYaw = null) { spin = { from: player.yaw, to: toYaw, back: backYaw, t: 0, dur }; flickLog.length = 0; },
+    get spinning() { return !!spin && spin.t < spin.dur; }, // 只算甩出去那一段（雷達亮掃過的範圍用）；轉回來的期間 spin 仍擋住水平輸入
   };
 }

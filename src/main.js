@@ -262,7 +262,7 @@ function trySwing(dir, yaw0) {
   const r = game.swing({ x: pl.x, z: pl.z, yaw: yaw0 ?? pl.yaw, dir });
   if (!r.ok) return;
   view.lastDir = r.dir;
-  controls.spin(r.yaw1, K.swingDuration);
+  controls.spin(r.yaw1, K.swingDuration, r.yaw0); // 甩完自動轉回甩之前的朝向
   view.swing = { yaw0: r.yaw0, dir: r.dir };
   hud.swing(r.dir);
   if (!r.hits.length) audio.swish();
