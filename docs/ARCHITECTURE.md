@@ -11,8 +11,9 @@ vendor/               babylon-8.0.0.js 與授權檔（自 bay-city-roads 複製�
 package.json          { "type": "module", "private": true }，只為了讓 node --test 以 ESM 載入 .js
 src/core/             純邏輯，不 import Babylon、不碰 DOM、不讀牆上時間；全部可用種子重現
 src/view/             Babylon 場景、人偶、操作、HUD、DOM 疊層、音訊
-src/main.js           組裝：建立 game、建立 view、每幀 game.step(dt)
+src/main.js           組裝：建立 game、建立 view、每幀 game.step(dt)；封面與兩個模式的切換
 tests/*.test.mjs      node --test tests/*.test.mjs
+tools/prank-sim.mjs   《捷運搗蛋鬼》的模擬玩家（定稱號門檻用）
 audio/drama/          say 產生的短劇台詞（mp3 或 m4a 以外瀏覽器可播格式，建議 wav→mp3 若無 ffmpeg 則用 wav）
 audio/announce/       四語廣播（之後才有），命名見 SPEC §8
 ```
@@ -81,8 +82,67 @@ game.results()           // 結算資料：五類 caught/missed/denominator、ca
 - **擋門干擾者**每次自己那側開門都在 0.3–0.8 s 後退到門外，等上下車結束才走回，剛好在上車結束（4.5 s）回到原位、關門前進車；擋門違規者被抓到後通常會離開門口（見上）；來不及離開的（`relocate` 為 null），之後的開門也改成這樣（他從門中線退出後再往旁邊讓 0.9 m，不擋上車的人）。
 - **吃鹹酥雞的外觀（`look.snack`）**：違規者開吃前、干擾者整趟、違規者被抓到後都是 `'carry'`（封好的紙袋拎在左手，坐著放腿上）；`violationStart` 起到被抓到是 `'eat'`。吃鹹酥雞的人 game 一律清掉 `look.phone`（雙手都在用）。view：紙袋掛在胸口骨頭上直立在肚子前（左手 IK 托著），右手竹籤在袋口（pick）→ 嘴邊（bite）→ 拿著嚼（rest）之間循環（`EAT_CYCLE` 3.6 s，`solveArm` 內插 `HOLD.eat`），咬之後嘴巴規律咀嚼；香味線是一個共用的貼圖 sprite，每人兩個 instance 交替往上飄到頭頂以上（只動 transform；大小隨鏡頭水平距離縮放 0.5–1.6 倍，近看不擋臉、4–6 m 仍看得到）；被抓到時右手到袋口、0.45 s 換成封口的袋子、再垂到手邊拎著（取代吐口香糖）。
 
+## 封面與《捷運搗蛋鬼》（2026-12-22，規格見 [PRANKSTER-SPEC.md](PRANKSTER-SPEC.md)）
+
+**模式的入口只有一個**：`createGame({ seed, config, mode })`。`mode` 省略或 `'vigilante'` 走原本的 `game.js`（多回傳一個 `mode: 'vigilante'` 欄位，其他完全沒動）；
+`mode: 'prank'` 在函式第一行就轉給 `src/core/prank.js` 的 `createPrankGame`。兩邊共用 `generatePlan`、`schedule`、`motion`、`layout`，所以同一顆種子的人流、站位、上下車時刻相同。
+
+```js
+const game = createGame({ seed, mode: 'prank' })
+game.mode                // 'prank'
+game.step(dt) / game.moveSpeedFactor() / game.drainEvents()   // 與糾察隊相同
+game.setPlayer({ x, z, yaw })   // yaw：0 = 面向 +z、往右轉變大（和 view 的相機一致）；甩包、swingReach 用
+game.passengers          // 同樣的乘客物件；違規角色一律當一般乘客（見下）
+game.guard               // 保全（乘客形狀的物件，id 'guard'、look.guard = true），在月台上等、在車上、剛下車時有值，其餘為 null；guard.onBoard 才算在車上
+game.guardVisits         // 整局的保全排程（guard.js 的 planGuard）
+game.swing({ x, z, yaw, dir })  // 轉身甩包：從 yaw 往 dir（+1 右轉／−1 左轉）轉 90°，背包掃過的扇形（swingContact）裡能撞的人全部撞到
+                         // → { ok, reason:'ended'|'cooldown', dir, yaw0, yaw1, hits:[{ id, frac, delay, points, bonus }], fail, points }；揮空 ok:true、hits:[]
+game.swingPreview(dir, pose?)  // 只預覽會撞到誰 [{ id, frac, r }]（雷達、按鈕、模擬玩家共用同一個判定）
+game.bumpable(p)         // 在車上、沒退到門外、還沒被撞過
+// 卡門不用呼叫：step() 走到每位乘客穿門的時刻（enterTime／exitTime）時，玩家（setPlayer）正站在那扇開著的門口就算擋到（+25，事件 block）
+game.eat()               // → { ok, reason:'ended'|'cooldown'|'empty', fail, points }
+game.results()           // { mode, bumps, boarded, ratio, chains, swings, whiffs, blocks, blockPoints, failBlocks, eats, bites, maxEats, fails, failBumps, failEats, maxFails, score, ending:'normal'|'C', title }
+```
+
+- `game.state`（與糾察隊共用的時間、站、燈號欄位之外）：`mode, score, bumps, chains, eats, bites, fails, failBumps, failEats, boarded, eatCooldown（剩幾秒）, eating, swings, whiffs, swingCooldown（剩幾秒）, swinging, swingReach { right, left }（以目前位置朝向往右／左甩各會撞到幾人）, blocks, failBlocks, blocking（站在哪扇開著的門口 | null）,
+  guard: { present, onBoard, distance, inRange, leaving, whistle }, ending (null|'normal'|'C')`。
+- 事件：排程事件（`depart, arrive, doorOpen, doorClose, alightEnd`）＋`guardWaiting, guardBoard, guardLeaving, guardAlight, bump（points、bonus、order／of＝同一甩的第幾個；time＝背包掃到他的那一刻，可能比現在晚最多 0.25 s）, bumpFail（ids：這一甩撞到的人）, whiff, block（id、door、kind 'board'|'alight'、points、caught）, blockFail, eat, eatFail（都附 count）, ending`。
+- 純函數 `swingContact({ x, z, yaw }, dir, pt, K)`（prank.js export）：扇形半徑 `swingInner–swingOuter`（0.3–0.8 m），從 yaw+π 掃到 yaw+π+dir·90°，起訖各多背包半寬 0.18 m；回傳 null 或掃到的進度 0..1。
+- 純函數 `doorZoneOf({ x, z }, side, K)`（開門那側、|x| ≥ 0.95、|z − 門中心| ≤ 0.65 → 門 id）、`doorsOpenAt(t)`（停站而且 dwellT ≤ boardEnd → 'L'|'R'）。
+  卡門時穿過那扇門的人在 `refresh()` 裡只改顯示位置（門檻附近往離玩家的方向閃 ≤ 0.35 m），`enterTime`／`exitTime` 不動；同一次開門的卡門失誤最多一次（`blockFailAt` 以站為單位）。
+- 乘客多的欄位：`blockSay { t0, set:'door'|'doorBoard', line }`（被卡門擋到的抱怨，`look.say.set = 'door'`）、`bumped, bumpedAt（背包掃到他的那一刻）, bumpFrom（被撞時玩家的位置，view 讓他往反方向踉蹌）, bumpLine`；`bumpedAt` 之前 stagger／glare／say 都還是 false；`look.stagger`（0.6 s）、`look.glare`（撞過之後一直為真，view 轉頭瞪玩家）、`look.say { set: 'bump' }`。
+  保全：`look.guard`、`look.whistle`（失誤後 1.8 s，吹哨指人、`turned` 面向玩家）、`look.say { set: 'guard' }`、`look.leaving`。
+- **違規角色當一般乘客**：`passengerPose(p, t, always, cfg, never)`——有 `stepOuts` 的人每次開門都退到門外、沒有讓座換位；外觀只留背包（照背）、封好的鹹酥雞紙袋、戴耳機看手機；
+  `shownUntil` 取代 `listUntil`（沒有擋門抱怨，下車的人不必留在月台上把話說完）。
+- **保全排程**（`src/core/guard.js`）：`planGuard(seed, plan, cfg)` 用獨立亂數流 `createRng(seed, 'guard')`，不碰生成器，所以糾察隊的排程指紋不變（`tests/yield.test.mjs` 照樣逐種子比對）。
+  構造式排法（不用拒絕取樣）：4–5 次、各待 2–3 站、間隔 ≥ 2 站、R06 之後上車、R27 之前下車，多出來的站數隨機分給各段間隔；上車門避開有乘客守著的門。
+  每次造訪是一串 `legs [{ t0, pts, face, kind }]`：月台門旁 → 門檻 → `route()` 到巡邏端點 → 在 (0, ±10) 之間來回、端點停 6 s → 到站前 4 s 站到下車門邊 → 下車。
+  `guardPose(visit, t)` → `{ x, z, heading, walking, outside }`；`guardVisitAt(visits, t)`。數值在 `config.prank`。
+- **判定**：只看地面直線距離 `≤ guardRange`（7 m，含 7.0）；範圍內甩到人、卡門或吃＝失誤（−150、`fails++`、連撞中斷、乘客仍算撞過／冷卻照算；一甩撞多人、一次開門擋多人都只記一次；揮空不算），第 `maxFails` 次當下 `end('C')`。
+  甩包冷卻 `swingCooldown` 1.2 s（揮空也算）。
+- **稱號門檻** `config.prank.titles`（0.85／0.55／0.3）由 `tools/prank-sim.mjs` 的模擬玩家定；`node tools/prank-sim.mjs [局數] [起始種子] [profile,…]`。`config.playerSpeed`（6 m/s）是模擬玩家與 `controls` 共用的走速。
+
+**view**
+
+- `main.js`：`gameMode`（'vigilante'|'prank'）與畫面狀態 `mode`（cover|title|play|paused|ended）是兩回事。`showCover()` / `chooseMode(m)` / `showTitle()` 管封面流程；
+  封面時把玩家位置擺成慢慢漂的鏡頭（眼睛高度 1.86 m，在乘客頭頂上方），人物照常做待機動畫。搗蛋鬼：`controls.onSlap`（左鍵、「甩！」）與 `controls.onFlick`（快甩／快滑）→ `trySwing(dir, yaw0)` → `game.swing()`，成功就 `controls.spin(yaw1, 0.25)`、`hud.swing(dir)`，揮空 `audio.swish()`；
+  `onCall`（來源 'key'／'touch'）→ `game.eat()`。`bump`／`bumpFail` 事件先放進 `view.pending`，等核心時間到了事件的 time（背包掃到他）才演 `hitFx`：
+  頓幀 60 ms（`view.hitStop`：核心、`controls.update`、人偶都給 dt 0）、鏡頭位移、`audio.thud(n)`、浮字、雷達上冒圈。後方雷達每幀 `hud.setRadar(radarData())`。
+  畫面外 3.5 m 內被撞的人，泡泡貼在那一側的畫面邊緣。卡門：`block` 事件浮「+25 卡門」、`blockFail` 同其他失誤；`hud.setPrank({ blocking })` 顯示「卡門中」。
+  保全跟乘客一起交給 `people.sync`、也算進對話泡泡與玩家的障礙物；撞人時鏡頭甩一下、失誤時晃動，都只動 `camera.position`（不碰 `rotation.z`）。
+  結局 C 先演 2.6 s 押送（`startEscort`／`escortFrame`：只改鏡頭與交給人物層的那份保全位置，核心已結束）再出罰單。
+- `screens.js`：`showCover(onPick, { touch })`、`showPrankTitle`、`showPrankResults`、`showTicket`；`showTitle`／`showResults`／`showEnding` 多一個 `onCover` 參數（有給就多一顆「回封面」）。
+- `hud.js`：`createHud(root, { touch, mode, swingInner, swingOuter })`，搗蛋鬼多上方資訊列、提示（`banner`）、閃紅（`flash`）、肩帶（CSS）、桌機按鍵提示、
+  後方雷達（`setRadar`，一個 2D canvas）、甩包時畫面邊緣的背包（`swing(dir)`，CSS）；`float(text, kind, i)` 的 i 讓同一甩的浮字往下錯開。
+- `controls.js`：`walkSpeed` 選項、`setButtons({ call, slap })`、`setCallCooldown(frac, text)`；`setSwingMode(b)`、`onFlick(cb({ dir, yaw0, source }))`（90 ms 內水平轉超過 1.15 rad 滑鼠／1.0 rad 手機）、
+  `spin(toYaw, dur)`（ease-out 轉身，期間不吃水平視角輸入）、`spinning`；手機長按乘客的來源改叫 `'hold'`（糾察隊照樣開選單，搗蛋鬼不理它）。
+- `props.js`（新）：第一人稱的手與鹹酥雞紙袋，一個合併 mesh 掛在相機底下（`renderingGroupId 1`），只在搗蛋鬼遊戲中啟用。
+- `car.js`：`setMode('prank')` 重畫海報與觀察板的貼圖（不增加 mesh；觀察板四欄：撞人、卡門、吃雞、失誤）。`audio.js`：`whistle(long)`、`munch()`、`thud(n)`、`swish()`。
+- 人物（`person-models-gltf.js`、`person-models.js`）：保全的服裝（glTF 的背心塗在軀幹三角形上）、帽子、「保全」字牌、吹哨指人的姿勢；被撞的踉蹌與瞪人都由 `look` 驅動，`people.js` 沒有新增方法。
+  `sandbox.html?guard=1` 可以單獨看三位保全（正面、背面、吹哨）。
+
 ## 測試用開關（URL 參數，由 view 解析）
 
-`?seed=123`（固定種子）、`?speed=8`（模擬時鐘倍速）、`?nolock=1`（不要求 Pointer Lock、失焦不暫停；游標可見，選單用游標移上去點選）、`?debug=1`（顯示 FPS、state 與違規者標記）、`?touch=1`（強制手機操作）。debug 或 nolock 時 `window.__mrt` 提供 `game`（getter，再搭一次後換新）、`state`、`freeze(b)`（停住模擬但照常繪製、仍接受輸入）、`start()`、`restart(seed)`、`pause()`、`controls` 等。
+`?seed=123`（固定種子）、`?speed=8`（模擬時鐘倍速）、`?nolock=1`（不要求 Pointer Lock、失焦不暫停；游標可見，選單用游標移上去點選）、`?debug=1`（顯示 FPS、state 與違規者標記）、`?touch=1`（強制手機操作）、`?mode=prank|vigilante`（跳過封面直接進該模式的標題）、`?mute=1`（整個遊戲靜音：`audio.js` 的 master 增益歸零，所有聲音都經過它；自動化測試一律加上）。debug 或 nolock 時 `window.__mrt` 提供 `game`（getter，再搭一次後換新）、`state`、`mode`（畫面狀態）、`gameMode`、`freeze(b)`（停住模擬但照常繪製、仍接受輸入）、`start()`、`restart(seed)`、`pause()`、`cover()`、`choose(gameMode)`、`controls`、`props` 等。
 
 快取：`index.html`／`sandbox.html` 以 import map 替所有 `src/**/*.js` 加同一個 `?v=` 版號（改程式後改兩檔的 `V`）。到站廣播依 `audio/announce/manifest.json` 列出的檔案決定是否播放，避免逐站探測產生 404。

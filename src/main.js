@@ -1,19 +1,27 @@
 // 組裝：建立 game（src/core）與畫面（src/view），每幀 game.step(dt × speed × 子彈時間倍率)，把狀態同步到車廂、人偶、操作、HUD、音訊與 DOM 疊層。
 // 喂選單（SPEC §6）：controls 回報「按住」→ 這裡開 callmenu、子彈時間（config.slowMo）→ 選了就 game.callOut()；4 s（真實時間）沒選自動取消。
-// URL：?seed= ?route=short（短程版：101→東門）?speed= ?nolock=1（免 Pointer Lock、失焦不暫停）?debug=1（違規者標記、角落 state）?touch=1（強制手機操作）。
-// 自動化測試：debug 或 nolock 時 window.__mrt = { game（getter，重開後換新）, state, menu（開著的選單 {id,…}|null）, timeScale, freeze(b), start(), restart(seed), controls, car, people, screens }。
+// 兩個模式（gameMode）：'vigilante'《捷運糾察隊》（預設）與 'prank'《捷運搗蛋鬼》（docs/PRANKSTER-SPEC.md）。沒帶 ?mode= 時先顯示封面選模式；
+//   搗蛋鬼：左鍵／「甩！」／快甩滑鼠或快滑（controls.onFlick）→ game.swing({ x, z, yaw, dir }) 轉身甩包，畫面跟著 controls.spin() 轉 90°；
+//   撞到人的演出（頓幀 60 ms、鏡頭位移、悶響、浮字、雷達上的圈）等到背包掃到他的那一刻（事件的 time）才放；E／「吃」→ game.eat()；
+//   卡門（站在開著的門口擋人上下車）由核心在 step 裡判定，這裡只演 block／blockFail 事件與 HUD 的「卡門中」；
+//   下方正中是後方雷達（hud.setRadar）；保全（game.guard）跟乘客一起交給人物層；第 3 次失誤先演一小段「被帶到車門」再出罰單。
+// URL：?seed= ?route=short（短程版：101→東門，只有糾察隊）?speed= ?nolock=1（免 Pointer Lock、失焦不暫停）?debug=1（違規者標記、角落 state）?touch=1（強制手機操作）
+//   ?mode=prank｜vigilante（跳過封面，直接進該模式的標題）?mute=1（全部靜音，見 view/audio.js；自動化測試用）。
+// 自動化測試：debug 或 nolock 時 window.__mrt = { game（getter，重開後換新）, state, mode（畫面狀態 cover|title|play|paused|ended）, gameMode, menu（開著的選單 {id,…}|null）,
+//   timeScale, freeze(b), start(), restart(seed), cover(), choose(gameMode), controls, car, people, props, screens }。
 
 import { createGame } from './core/game.js';
 import { CONFIG } from './core/config.js';
 import { STATIONS } from './core/stations.js';
 import { arrivalTime } from './core/schedule.js';
-import { createCar } from './view/car.js';
+import { createCar, CAR } from './view/car.js';
 import { createPeopleView } from './view/people.js';
 import { createControls } from './view/controls.js';
 import { createHud } from './view/hud.js';
 import { createAudio } from './view/audio.js';
 import { createScreens } from './view/screens.js';
 import { createCallMenu } from './view/callmenu.js';
+import { createProps } from './view/props.js';
 
 // ---------- 關掉瀏覽器縮放 ----------
 // 手機：viewport 已設 user-scalable=no、CSS touch-action，但 iOS Safari 不理會這兩者，改擋它的 gesture 事件與多指 touchmove。
@@ -31,11 +39,15 @@ const touchParam = q.get('touch') === '1' ? true : undefined;
 const speed = Math.max(0, Number(q.get('speed')) || 1);
 const seedFixed = q.has('seed');
 const baseSeed = q.has('seed') ? Number(q.get('seed')) | 0 : (Math.random() * 1e9) | 0;
+// 模式：?mode=prank｜vigilante 直接進該模式（跳過封面）；沒帶就先顯示封面，底下先放一局糾察隊當背景
+const modeParam = q.get('mode'), skipCover = modeParam === 'prank' || modeParam === 'vigilante';
+let gameMode = modeParam === 'prank' ? 'prank' : 'vigilante';
+const MODE_NAME = { vigilante: '捷運糾察隊', prank: '捷運搗蛋鬼' };
 const START = { x: 0, z: -9.6, yaw: 0, pitch: 0 };
 const CRUISE = 16, SEG = 19.2, ANNOUNCE_AT = SEG - 15;
 const SHOUTS = ['你神經病喔！', '你有病喔？', '打屁喔！', '我要報警了！', '你誰啊？！', '莫名其妙欸！'];
 // 乘客對話泡泡（look.say，核心決定誰說哪句）：最多同時 SAY_MAX 個、只畫 SAY_RANGE 公尺內離玩家最近的
-const SAY_MAX = 4, SAY_RANGE = 9;
+const SAY_MAX = 4, SAY_RANGE = 9, EDGE_SAY_RANGE = 3.5; // EDGE_SAY_RANGE：畫面外被撞的人，這麼近才把抱怨貼到畫面邊緣
 const sayCache = new Map(); // 台詞 → 斷成兩行的 HTML，每句只算一次
 const saySizes = new Map(); // 斷好行的台詞 → 量到的泡泡尺寸（未縮放）；字級隨螢幕高度的 media query 變，所以 resize 時清掉
 addEventListener('resize', () => saySizes.clear());
@@ -72,21 +84,30 @@ const screens = createScreens({ stations: STATIONS, shortEnd: CONFIG.shortEndSta
 let game = null;
 const isPassenger = id => typeof id === 'number';
 const controls = createControls(B, scene, canvas, {
-  colliders: car.colliders, nolock, touch: touchParam, pickPredicate: people.pickPredicate, start: START,
+  colliders: car.colliders, nolock, touch: touchParam, pickPredicate: people.pickPredicate, start: START, walkSpeed: CONFIG.playerSpeed,
   // Core aisle spots are 0.8 m apart; a small radius leaves a squeeze gap (crowding slows you via moveSpeedFactor).
-  obstacles: () => game ? game.passengers.filter(p => !p.seated && Math.abs(p.pos.x) < 1.4).map(p => ({ x: p.pos.x, z: p.pos.z, r: .1 })) : [],
+  obstacles: () => {
+    if (!game) return [];
+    const list = game.passengers.filter(p => !p.seated && Math.abs(p.pos.x) < 1.4).map(p => ({ x: p.pos.x, z: p.pos.z, r: .1 }));
+    const g = game.guard; if (g && g.onBoard) list.push({ x: g.pos.x, z: g.pos.z, r: .14 }); // 保全也擋路（搗蛋鬼模式才有）
+    return list;
+  },
 });
-const touchRoot = document.getElementById('touch');
-let hud = createHud(document.getElementById('hud'), { touch: controls.isTouch });
+const touchRoot = document.getElementById('touch'), hudRoot = document.getElementById('hud');
+const EYE = controls.camera.position.y, COVER_EYE = 1.86; // 平常的眼睛高度（controls 的預設）；封面的鏡頭在乘客頭頂上方、拉環橫桿下方，稍微往下看
+const hudOpts = () => ({ touch: controls.isTouch, mode: gameMode, swingInner: CONFIG.prank.swingInner, swingOuter: CONFIG.prank.swingOuter });
+let hud = createHud(hudRoot, hudOpts());
+const props = createProps(B, scene, controls.camera, { touch: controls.isTouch }); // 搗蛋鬼的第一人稱道具（其他時候停用，不佔 draw call）
 const callMenu = createCallMenu({ options: CONFIG.callOutOptions, touch: controls.isTouch });
 
 // ---------- game lifecycle ----------
-let mode = 'title'; // title | play | paused | ended
+let mode = 'title'; // cover | title | play | paused | ended
 let frozen = false, run = 0, view = null;
 // 路線：full = 101→淡水（10 分鐘）；short = 101→東門（約 1.5 分鐘）。排程照全程產生，只是提早在東門結算。
 let route = q.get('route') === 'short' ? 'short' : 'full';
 const SHORT_MIN_VIOLATORS = 4; // 短程版隨機開局時，挑東門前至少有這麼多違規者成立的種子（?seed= 指定時照用）
 function makeGame(seed) {
+  if (gameMode === 'prank') return createGame({ seed, mode: 'prank' }); // 搗蛋鬼只有全程
   if (route !== 'short') return createGame({ seed });
   const config = { endStation: CONFIG.shortEndStation };
   let g = null;
@@ -102,10 +123,18 @@ function newGame(seed) {
   people.sync([], 0); audio.stopAll();
   game = makeGame(seed);
   seed = game.seed;
-  hud = createHud(document.getElementById('hud'), { touch: controls.isTouch });
-  controls.setPlayer({ ...START });
+  const prank = gameMode === 'prank';
+  hud = createHud(hudRoot, hudOpts());
+  controls.setPlayer({ ...START, eye: EYE });
   closeMenu();
-  view = { seed, tallyKey: '', light: '', announced: -1, shake: 0, shouts: new Map(), endAt: null, audioT: 0, slapReady: null, callReady: null, menu: null, ts: 1 };
+  controls.setButtons(prank ? { call: '吃', slap: '甩！' } : { call: '喂！', slap: '修正他' });
+  controls.setSwingMode(prank);
+  controls.setSlapReady(''); controls.setCallReady(false);
+  touchRoot.classList.toggle('prank', prank); touchRoot.classList.remove('danger');
+  car.setMode(gameMode);
+  view = { seed, tallyKey: '', light: '', announced: -1, shake: 0, shouts: new Map(), endAt: null, audioT: 0, slapReady: null, callReady: null, menu: null, ts: 1,
+    jolt: 0, joltDir: 1, escort: null, eatKey: '', danger: false,
+    pending: [], hitStop: 0, swing: null, lastDir: -1, pulses: new Map() }; // 搗蛋鬼：等背包掃到才放的撞人事件、頓幀剩幾秒、這一甩、按鈕輪流的方向、雷達上剛被撞的圈
   syncCar(game.state);
 }
 
@@ -116,6 +145,28 @@ function setMode(m) {
   audio.setPaused(m === 'paused');
   if (controls.isTouch) touchRoot.hidden = m !== 'play';
   document.getElementById('labels').hidden = m !== 'play'; // 暫停、標題、結算與結局時不要讓泡泡浮在疊層上
+  const prank = gameMode === 'prank';
+  hudRoot.hidden = m === 'cover' || m === 'title' || (prank && m === 'ended'); // 封面是半透明的，底下不能露出準心；搗蛋鬼的結算不留上方資訊列
+  props.setVisible(prank && (m === 'play' || m === 'paused'));
+  document.title = m === 'cover' ? MODE_NAME.vigilante : MODE_NAME[gameMode]; // 分頁標題：封面是遊戲本名，進了模式就是該模式的名字
+}
+
+// ---------- 封面與模式選擇 ----------
+function showTitle() {
+  setMode('title');
+  if (gameMode === 'prank') screens.showPrankTitle(start, people.ready, showCover);
+  else screens.showTitle(start, people.ready, showCover);
+}
+function showCover() {
+  if (mode === 'ended') newGame(baseSeed + (++run) * 97); // 從結算／結局回來：換一局乾淨的當背景（HUD、泡泡、保全都清掉）
+  view.coverT = 0;
+  setMode('cover');
+  screens.showCover(chooseMode, { touch: controls.isTouch });
+}
+function chooseMode(m) {
+  gameMode = m === 'prank' ? 'prank' : 'vigilante';
+  newGame(view.seed); // 封面的鏡頭漂過，也可能換了模式：同一個種子重開
+  showTitle();
 }
 
 function start(r) {
@@ -144,9 +195,12 @@ function finish() {
   audio.stopAll();
   if (document.pointerLockElement) document.exitPointerLock();
   const st = game.state, res = game.results();
-  const info = { bonus: res.bonuses, station: st.station, route };
-  if (res.ending === 'normal') screens.showResults(res, info, () => restart());
-  else screens.showEnding(res.ending, res, info, () => restart());
+  const info = { bonus: res.bonuses, station: st.station, route, seed: view.seed };
+  if (gameMode === 'prank') {
+    if (res.ending === 'normal') screens.showPrankResults(res, info, () => restart(), showCover);
+    else screens.showTicket(res, info, () => restart(), showCover);
+  } else if (res.ending === 'normal') screens.showResults(res, info, () => restart(), showCover);
+  else screens.showEnding(res.ending, res, info, () => restart(), showCover);
 }
 
 controls.onPause(pause);
@@ -187,7 +241,35 @@ function placeMenu() {
   const hp = headPos(p.id, p.seated ? -.25 : -.32), sp = hp && project(hp);
   if (sp) callMenu.place(sp.x, sp.y);
 }
+// 搗蛋鬼：E／「吃」鈕（右鍵與長按乘客在這個模式沒有作用）
+function tryEat() {
+  if (view.escort) return;
+  const r = game.eat();
+  if (r.ok) return; // 得分或失誤都由事件處理（handleEvents）
+  if (r.reason === 'cooldown') hud.toast(`還在嚼，再等 ${Math.ceil(game.state.eatCooldown)} 秒`);
+  else if (r.reason === 'empty') hud.toast('鹹酥雞吃完了');
+}
+// 搗蛋鬼：轉身甩包。dir 沒給（左鍵、「甩！」鈕）就往甩得到人的那一邊（雷達上有黃點的那一側），兩邊都沒有或一樣多就左右輪流；
+// yaw0：快甩時是開始甩之前的朝向（偵測到的時候視角已經轉了一點）。冷卻中不理（快甩就當一般轉頭）。
+function trySwing(dir, yaw0) {
+  if (view.escort || mode !== 'play') return;
+  const pl = controls.getPlayer(), K = game.config.prank;
+  if (!dir) {
+    game.setPlayer({ x: pl.x, z: pl.z, yaw: pl.yaw });
+    const reach = game.state.swingReach;
+    dir = reach.right > reach.left ? 1 : reach.left > reach.right ? -1 : -view.lastDir;
+  }
+  const r = game.swing({ x: pl.x, z: pl.z, yaw: yaw0 ?? pl.yaw, dir });
+  if (!r.ok) return;
+  view.lastDir = r.dir;
+  controls.spin(r.yaw1, K.swingDuration);
+  view.swing = { yaw0: r.yaw0, dir: r.dir };
+  hud.swing(r.dir);
+  if (!r.hits.length) audio.swish();
+}
+controls.onFlick(({ dir, yaw0 }) => { if (gameMode === 'prank') trySwing(dir, yaw0); });
 controls.onCall(({ hit, source }) => {
+  if (mode === 'play' && gameMode === 'prank') { if (source === 'key' || source === 'touch') tryEat(); return; }
   if (mode !== 'play' || view.menu) return;
   if (!hit || !isPassenger(hit.id)) { hud.toast('準心對準乘客再喂'); return; }
   if (hit.distance > game.config.callOutDistance) { hud.toast('太遠了，走近一點'); return; }
@@ -200,6 +282,7 @@ controls.onMenuPick(() => { if (callMenu.index >= 0) choose(callMenu.index); });
 callMenu.onChoose(i => choose(i));
 callMenu.onCancel(() => closeMenu());
 controls.onSlap(hit => {
+  if (mode === 'play' && gameMode === 'prank') { trySwing(); return; }
   if (mode !== 'play' || view.menu || !hit || !isPassenger(hit.id)) return; // 沒對到人：沒反應、不計分
   if (hit.distance > game.config.slapDistance) { hud.toast('太遠，打不到'); return; }
   game.slap(hit.id, hit.distance);
@@ -224,7 +307,7 @@ function syncCar(st) {
   car.setPlatform(dwell ? st.doorSide : null, dwell ? STATIONS[st.stationIndex] : null);
   car.setScenery(sceneryOf(st));
   car.setSpeed(trainSpeed(st));
-  const key = JSON.stringify([st.caught, st.wrongSlaps, st.wrongCalls]);
+  const key = st.mode === 'prank' ? `p${st.bumps},${st.blocks},${st.eats},${st.fails}` : JSON.stringify([st.caught, st.wrongSlaps, st.wrongCalls]);
   if (key !== view.tallyKey) { view.tallyKey = key; car.setTally(st); }
 }
 
@@ -273,8 +356,26 @@ function handleEvents(st) {
       }
       case 'doorOpen': audio.ding(); break;
       case 'doorClose': audio.doorWarning(); break;
-      case 'ending': view.endAt = performance.now() + (e.ending === 'normal' ? 900 : 1700); break;
+      case 'ending':
+        view.endAt = performance.now() + (e.ending === 'normal' ? 900 : e.ending === 'C' ? ESCORT_MS : 1700);
+        if (e.ending === 'C') { startEscort(); if (controls.isTouch) touchRoot.hidden = true; } // 押送演出中按鈕沒有作用，先收起來
+        break;
+      // ---------- 搗蛋鬼 ----------
+      case 'bump': case 'bumpFail': view.pending.push(e); break; // 甩包撞到人：等背包掃到他（e.time）才演
+      case 'eat': hud.float('+' + e.points, 'good'); audio.munch(); props.eat(); break;
+      case 'eatFail': audio.munch(); props.eat(); failFx(e); break;
+      // 卡門：每擋到一位 +25（浮字輪流往下錯開）；保全看到＝失誤（同一次開門只記一次，之後擋到的人 caught、不得分）
+      case 'block': if (!e.caught) { hud.float(`+${e.points} 卡門`, 'good', (view.blockN = ((view.blockN || 0) + 1) % 3)); audio.tsk(); } break;
+      case 'blockFail': failFx(e); break;
+      case 'guardBoard': audio.whistle(false); hud.banner('保全上車了', 'warn'); break;
+      case 'guardLeaving': hud.banner('保全走到門邊，準備下車', 'info'); break;
+      case 'guardAlight': hud.banner('保全下車了，整節車廂都安全', 'ok'); break;
     }
+  }
+  // 背包掃到了（或遊戲已經結束、核心時間停住）：放撞人的演出
+  if (view.pending.length) {
+    const due = view.pending.filter(e => e.time <= st.time + 1e-6 || st.ending);
+    if (due.length) { view.pending = view.pending.filter(e => !due.includes(e)); for (const e of due) hitFx(e); }
   }
   // announcement ~15 s before arrival
   if (st.phase === 'run' && st.segT >= ANNOUNCE_AT && view.announced !== st.segmentIndex && STATIONS[st.nextStation]) {
@@ -282,19 +383,106 @@ function handleEvents(st) {
   }
 }
 
+// 背包掃到人：頓幀 60 ms、鏡頭位移、悶響（同一甩越後面的越大聲）、浮字、紙袋與肩帶晃、雷達上那一點冒一圈
+function hitFx(e) {
+  const ids = e.ids || [e.id], now = performance.now();
+  for (const id of ids) view.pulses.set(id, now);
+  view.hitStop = HIT_STOP;
+  audio.thud((e.order ?? 0) + 1);
+  bumpFx(e.id);
+  if (e.type === 'bumpFail') { failFx(e); return; }
+  hud.float(e.bonus ? `+${e.points} 連撞` : `+${e.points}`, e.bonus ? 'bonus' : 'good', e.order ?? 0);
+}
+function failFx(e) {
+  hud.float('−' + -e.points, 'bad'); hud.flash(); view.shake = .45;
+  setTimeout(() => audio.whistle(true), 120);
+  hud.banner(e.count >= game.config.prank.maxFails ? '被保全請下車！' : `被保全抓到！失誤 ${e.count}/${game.config.prank.maxFails}`, 'bad');
+}
+const HIT_STOP = .06;
+// 撞人的演出：鏡頭往旁邊甩一下（只動位置）、肩帶與紙袋跟著晃
+function bumpFx(id) {
+  const p = game.passengers.find(x => x.id === id), pl = controls.getPlayer();
+  // 往被撞的人那一側甩（他在左邊就往左），看不出來就輪流
+  if (p) { const side = Math.cos(pl.yaw) * (p.pos.x - pl.x) - Math.sin(pl.yaw) * (p.pos.z - pl.z); view.joltDir = Math.abs(side) > .05 ? Math.sign(side) : -view.joltDir; }
+  view.jolt = JOLT; hud.jolt(); props.bump();
+}
+const JOLT = .28, ESCORT_MS = 2600;
+// 結局 C：保全吹哨指著你（核心停在那一刻），鏡頭先轉向他，再一起走到最近的車門邊；之後出罰單
+function startEscort() {
+  const pl = controls.getPlayer(), g = game.guard, doors = CAR.doorZ;
+  const dz = doors.reduce((a, b) => Math.abs(b - pl.z) < Math.abs(a - pl.z) ? b : a, doors[0]);
+  const side = pl.x >= 0 ? 1 : -1, gs = g && g.pos.z < dz ? -1 : 1; // gs：保全站在車門的哪一邊（他過來的那一邊）
+  view.escort = { t0: performance.now(), from: { ...pl }, door: { x: side * .1, z: dz - gs * .12 }, side, gs,
+    guardFrom: g ? { x: g.pos.x, z: g.pos.z } : null, guardTo: { x: side * 1.02, z: dz + gs * .5 } };
+  controls.setPaused(true);
+}
+const turnTo = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
+/** 押送中的鏡頭與保全位置（只是演出，核心已經結束）；回傳要交給人物層的保全（位置換成走在你旁邊）。 */
+function escortFrame(g) {
+  const e = view.escort, t = (performance.now() - e.t0) / 1000, ease = k => k * k * (3 - 2 * k);
+  const k1 = ease(Math.min(1, t / .7)), k2 = ease(Math.max(0, Math.min(1, (t - .9) / 1.5)));
+  const gp = e.guardFrom || e.door;
+  // 最後面向車門、稍微偏向站在門邊的保全（他要留在畫面裡）
+  const yawGuard = Math.atan2(gp.x - e.from.x, gp.z - e.from.z), yawDoor = Math.atan2(e.guardTo.x - e.door.x, (e.guardTo.z - e.door.z) * .45);
+  const x = e.from.x + (e.door.x - e.from.x) * k2, z = e.from.z + (e.door.z - e.from.z) * k2;
+  controls.setPlayer({ x, z, yaw: turnTo(turnTo(e.from.yaw, yawGuard, k1), yawDoor, k2), pitch: e.from.pitch * (1 - k1) });
+  if (!g || !e.guardFrom) return g;
+  // 保全走到車門邊站定，面向你
+  const gx = e.guardFrom.x + (e.guardTo.x - e.guardFrom.x) * k2, gz = e.guardFrom.z + (e.guardTo.z - e.guardFrom.z) * k2;
+  return { ...g, pos: { x: gx, z: gz }, walking: k2 > 0 && k2 < 1, turned: true };
+}
+
+// 後方雷達的資料：身後 180°、RADAR_M 公尺內的乘客（黃＝能撞、灰＝撞過；背包還沒掃到的仍是黃的）＋在身後的保全（遠的貼著外緣）
+const RADAR_M = 2.5, PULSE_MS = 650;
+function radarData(st, pl) {
+  const c = Math.cos(pl.yaw), s = Math.sin(pl.yaw), now = performance.now(), items = [];
+  const hot = new Set([...game.swingPreview(1), ...game.swingPreview(-1)].map(h => h.id));
+  const local = (x, z) => { const dx = x - pl.x, dz = z - pl.z; return { right: dx * c - dz * s, back: -(dx * s + dz * c), d: Math.hypot(dx, dz) }; };
+  for (const p of game.passengers) {
+    if (!p.bumped && !game.bumpable(p)) continue;
+    if (p.bumped && (st.time < p.enterTime || st.time >= p.exitTime || p.look.steppedOut)) continue;
+    const L = local(p.pos.x, p.pos.z);
+    if (L.back < -.1 || L.d > RADAR_M) continue;
+    const t = view.pulses.get(p.id), pulse = t == null ? 0 : 1 - (now - t) / PULSE_MS;
+    if (t != null && pulse <= 0) view.pulses.delete(p.id);
+    const done = p.bumped && p.bumpedAt <= st.time;
+    items.push({ right: L.right, back: L.back, kind: done ? 'done' : 'live', hot: !done && hot.has(p.id), pulse: Math.max(0, pulse) });
+  }
+  const g = game.guard;
+  if (g && g.onBoard) {
+    const L = local(g.pos.x, g.pos.z);
+    if (L.back >= -.1) { const k = L.d > RADAR_M ? RADAR_M / L.d : 1; items.push({ right: L.right * k, back: L.back * k, kind: 'guard' }); }
+  }
+  const sw = view.swing && controls.spinning ? { dir: view.swing.dir, turned: Math.abs(pl.yaw - view.swing.yaw0) } : null;
+  if (!controls.spinning) view.swing = null;
+  return { items, swing: sw };
+}
+
 function syncLabels(st, list) {
   const now = performance.now();
   // 對話泡泡：先投影、只留在畫面內的說話者，再取最近的 SAY_MAX 個（畫面外或身後的人不佔名額）
-  const pl = controls.getPlayer(), says = [], vw = canvas.clientWidth, vh = canvas.clientHeight;
+  const pl = controls.getPlayer(), says = [], edges = [], vw = canvas.clientWidth, vh = canvas.clientHeight;
   for (const p of list) {
     if (!p.look.say) continue;
     const d = Math.hypot(p.pos.x - pl.x, p.pos.z - pl.z);
     if (d > SAY_RANGE) continue;
     const hp = headPos(p.id, .3), sp = hp && project(hp);
-    if (!sp || sp.x < -40 || sp.x > vw + 40 || sp.y < 0 || sp.y > vh + 40) continue;
+    if (!sp || sp.x < -40 || sp.x > vw + 40 || sp.y < 0 || sp.y > vh + 40) {
+      // 甩包撞到的人多半在背後或旁邊（轉了 90° 之後在視野外）：他的抱怨貼在那一側的畫面邊緣，帶箭頭
+      if (p.look.say.set === 'bump' && d <= EDGE_SAY_RANGE) edges.push({ d, p, right: Math.cos(pl.yaw) * (p.pos.x - pl.x) - Math.sin(pl.yaw) * (p.pos.z - pl.z) >= 0 });
+      continue;
+    }
     says.push({ d, p, sx: sp.x, sy: sp.y });
   }
   says.sort((a, b) => a.d - b.d);
+  edges.sort((a, b) => a.d - b.d);
+  const edgeN = { l: 0, r: 0 };
+  for (const it of edges.slice(0, 3)) {
+    const side = it.right ? 'r' : 'l', y = vh * .3 + edgeN[side]++ * 44; // 手機 375 高：最低一個在 200 px，搖桿上緣約 225 px
+    const el = screens.bubble('say' + it.p.id, sayMarkup(it.p.look.say.text), `say bump edge ${side}`);
+    el.classList.remove('led');
+    el.style.transform = it.right ? `translate(${vw - 10}px, ${y}px) translate(-100%, -50%)` : `translate(10px, ${y}px) translate(0, -50%)`;
+  }
   // 先寫內容（只在換句時改 DOM），尺寸用每句的快取（每句只量一次），再算位置、最後一次寫 transform：每幀不會反覆強制排版
   const items = says.slice(0, SAY_MAX).map(it => {
     const html = sayMarkup(it.p.look.say.text);
@@ -327,7 +515,16 @@ function syncLabels(st, list) {
     const p = headPos(id, .45), sp = p && project(p);
     if (sp) screens.label('shout' + id, s.text, 'shout').style.transform = `translate(${sp.x}px, ${sp.y}px) translate(-50%, -100%)`;
   }
-  if (debug) for (const p of list) {
+  if (st.mode === 'prank' && !view.escort && mode === 'play') { // 附近已經撞過的人頭上的 💢（最多 6 個）；可以撞的人看下方的後方雷達
+    let n = 0;
+    for (const p of list) {
+      if (!p.bumped || p.look.say || n >= 6 || Math.hypot(p.pos.x - pl.x, p.pos.z - pl.z) > 4.5) continue;
+      const h = headPos(p.id, .3), q2 = h && project(h);
+      if (!q2 || q2.x < 0 || q2.x > vw || q2.y < 0 || q2.y > vh) continue;
+      n++; screens.label('bumped' + p.id, '💢', 'bumped-mark').style.transform = `translate(${q2.x}px, ${q2.y}px) translate(-50%, -100%)`;
+    }
+  }
+  if (debug && st.mode !== 'prank') for (const p of list) {
     if (p.kind !== 'violator') continue;
     const hp = headPos(p.id, .3), sp = hp && project(hp);
     if (!sp) continue;
@@ -352,37 +549,69 @@ engine.runRenderLoop(() => {
   view.ts += ((view.menu ? game.config.slowMo : 1) - view.ts) * Math.min(1, dt / .05);
   if (Math.abs(view.ts - 1) < .005) view.ts = 1;
   const ts = view.ts;
-  if (playing && !frozen) game.step(dt * speed * ts);
+  const stop = view.hitStop > 0; // 頓幀：撞到人的那一刻，核心、轉身、人偶都停 HIT_STOP 秒（真實時間）
+  if (stop) view.hitStop = Math.max(0, view.hitStop - dt);
+  if (playing && !frozen && !stop) game.step(dt * speed * ts);
   const st = game.state;
   handleEvents(st);
   syncCar(st);
-  const simDt = playing && !frozen ? dt * speed * ts : 0;
+  const simDt = playing && !frozen && !stop ? dt * speed * ts : 0;
   car.update(simDt);
 
   // player ↔ core
+  const prank = st.mode === 'prank', cover = mode === 'cover';
+  if (cover) { // 封面：鏡頭在走道上慢慢漂（只是把玩家位置擺過去；選了模式會重開一局）
+    const t = (view.coverT = (view.coverT || 0) + dt);
+    controls.setPlayer({ x: .12 * Math.sin(t * .11), z: -7.4 + 2.4 * Math.sin(t * .07), yaw: .2 * Math.sin(t * .09), pitch: .2, eye: COVER_EYE }); // 比人高一點，不會穿過乘客的頭
+  }
+  let guardView = prank ? game.guard : null;
+  if (view.escort) guardView = escortFrame(guardView);
   const pl = controls.getPlayer();
-  game.setPlayer({ x: pl.x, z: pl.z });
+  game.setPlayer({ x: pl.x, z: pl.z, yaw: pl.yaw });
   controls.setSpeedFactor(game.moveSpeedFactor());
-  controls.update(playing ? dt : 0);
+  controls.update(playing && !stop ? dt : 0);
   if (view.shake > 0) {
     view.shake = Math.max(0, view.shake - dt); const k = view.shake * .09, cam = controls.camera;
     cam.position.x += (Math.random() - .5) * k; cam.position.y += (Math.random() - .5) * k; // position-only: touching rotation.z makes Babylon bake pitch/yaw into upVector and the view stays tilted
   }
+  if (view.jolt > 0) { // 撞人：鏡頭往旁邊甩一下再回來（一樣只動位置）
+    view.jolt = Math.max(0, view.jolt - dt); const k = Math.sin((1 - view.jolt / JOLT) * Math.PI) * .07 * view.joltDir, cam = controls.camera;
+    cam.position.x += Math.cos(pl.yaw) * k; cam.position.z -= Math.sin(pl.yaw) * k; cam.position.y -= Math.abs(k) * .35;
+  }
+  if (prank) props.update(dt, playing ? Math.min(1, Math.hypot(pl.x - (view.px ?? pl.x), pl.z - (view.pz ?? pl.z)) / Math.max(dt, 1e-3) / 2) : 0);
+  view.px = pl.x; view.pz = pl.z;
 
-  const list = game.passengers.concat(platformExtras(st));
-  people.sync(list, playing ? dt * ts : 0, controls.getPlayer());
+  const actors = guardView ? game.passengers.concat(guardView) : game.passengers; // 會說話、要畫的人：乘客＋（搗蛋鬼）保全
+  const list = actors.concat(platformExtras(st));
+  people.sync(list, (playing || cover) && !stop ? dt * ts : 0, controls.getPlayer());
 
+  if (prank) {
+    // 搗蛋鬼的 HUD：分數、失誤、保全距離；「撞！」鈕有對象就亮、「吃」鈕帶冷卻環；保全在 7 m 內時兩顆鈕變成警示框
+    const K = game.config.prank, canBump = playing && !view.escort && st.swingCooldown === 0 && st.swingReach.right + st.swingReach.left > 0, bitesLeft = K.maxEats - st.bites;
+    hud.setPrank({ score: st.score, fails: st.fails, maxFails: K.maxFails, guard: st.guard, canBump, eatLeft: st.eatCooldown, bitesLeft, caught: !!view.escort,
+      blocking: playing && !view.escort && !!st.blocking });
+    const slapState = canBump ? 'ready' : '';
+    if (view.slapReady !== slapState) { view.slapReady = slapState; controls.setSlapReady(slapState); }
+    const eatKey = bitesLeft <= 0 ? '空' : st.eatCooldown > 0 ? String(Math.ceil(st.eatCooldown)) : '吃';
+    const frac = bitesLeft <= 0 ? 1 : st.eatCooldown / K.eatCooldown, key = eatKey + (frac * 50 | 0);
+    if (view.eatKey !== key) { view.eatKey = key; controls.setCallCooldown(frac, eatKey); }
+    if (view.danger !== st.guard.inRange) { view.danger = st.guard.inRange; touchRoot.classList.toggle('danger', view.danger); }
+    hud.setRadar((playing || mode === 'paused') && !view.escort ? radarData(st, controls.getPlayer()) : null);
+  } else {
   // HUD：嗆聲倒數環；準心黃＝2 m 內可喂、紅＝1.2 m 內正在嗆聲的人（可打）
   if (view.menu) placeMenu();
   hud.setWindow(st.taunt ? st.taunt.left : null, game.config.tauntWindow);
-  let aimLevel = 0;
+  let aimLevel = 0, inReach = false; // inReach：準心對到 1.2 m 內的乘客（打得到；「修正他」鈕黃框，嗆聲中才是紅底）
   if (playing && !view.menu) {
     const aim = controls.pick(), p = aim && isPassenger(aim.id) && game.passengers.find(x => x.id === aim.id);
     if (p) aimLevel = p.look.taunt && aim.distance <= game.config.slapDistance ? 2 : aim.distance <= game.config.callOutDistance ? 1 : 0;
+    inReach = !!p && aim.distance <= game.config.slapDistance;
   }
   hud.setAim(aimLevel); hud.setCallHint(aimLevel === 1);
-  if (view.slapReady !== (aimLevel === 2)) { view.slapReady = aimLevel === 2; controls.setSlapReady(view.slapReady); }
+  const slapState = aimLevel === 2 ? 'ready' : inReach ? 'reach' : '';
+  if (view.slapReady !== slapState) { view.slapReady = slapState; controls.setSlapReady(slapState); }
   if (view.callReady !== (aimLevel === 1)) { view.callReady = aimLevel === 1; controls.setCallReady(view.callReady); }
+  }
 
   // audio
   if (audio.ready) {
@@ -398,7 +627,7 @@ engine.runRenderLoop(() => {
     audio.setRate(.35 + .65 * (ts - game.config.slowMo) / (1 - game.config.slowMo));
   }
 
-  syncLabels(st, game.passengers);
+  syncLabels(st, actors);
   scene.render();
 
   if (view.endAt && performance.now() >= view.endAt && mode !== 'ended') { view.endAt = null; finish(); }
@@ -408,18 +637,19 @@ engine.runRenderLoop(() => {
     const stn = STATIONS[st.stationIndex], nxt = STATIONS[st.nextStation];
     hud.setDebug(`${engine.getFps().toFixed(0)} FPS · ${inst.drawCallsCounter.current} draws · seed ${view.seed} · ×${speed}${frozen ? ' (frozen)' : ''}\n` +
       `t ${st.time.toFixed(1)} ${st.phase} ${stn?.code}${st.phase === 'run' && nxt ? '→' + nxt.code : ''} occ ${st.occupancy} ${st.light}\n` +
-      `score ${st.score} wrong ${st.wrongSlaps} 喂錯人 ${st.wrongCalls} taunt ${st.taunt ? '#' + st.taunt.id + ' ' + st.taunt.left.toFixed(1) : '-'} ×${ts.toFixed(2)} ${mode}`);
+      (prank ? `score ${st.score} 撞 ${st.bumps}/${st.boarded} 吃 ${st.eats} 失誤 ${st.fails} 保全 ${st.guard.onBoard ? st.guard.distance.toFixed(1) + ' m' : st.guard.present ? '月台' : '-'} ${mode}`
+        : `score ${st.score} wrong ${st.wrongSlaps} 喂錯人 ${st.wrongCalls} taunt ${st.taunt ? '#' + st.taunt.id + ' ' + st.taunt.left.toFixed(1) : '-'} ×${ts.toFixed(2)} ${mode}`));
   }
 });
 addEventListener('resize', () => engine.resize());
 document.getElementById('loading').hidden = true;
 if (controls.isTouch) touchRoot.hidden = true;
-screens.showTitle(start, people.ready);
+if (skipCover) showTitle(); else showCover();
 
 const api = {
-  get game() { return game; }, get route() { return route; }, get state() { return game.state; }, get mode() { return mode; },
+  get game() { return game; }, get route() { return route; }, get state() { return game.state; }, get mode() { return mode; }, get gameMode() { return gameMode; },
   get menu() { return view.menu; }, get timeScale() { return view.ts; }, callMenu,
-  freeze(b = true) { frozen = !!b; }, start, restart, pause, resume,
-  controls, car, people, screens, engine, scene,
+  freeze(b = true) { frozen = !!b; }, start, restart, pause, resume, cover: showCover, choose: chooseMode,
+  controls, car, people, props, screens, engine, scene,
 };
 if (debug || nolock) window.__mrt = api;

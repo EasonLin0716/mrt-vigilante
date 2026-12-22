@@ -12,7 +12,7 @@ export function createCallMenu({ options, touch = false }) {
   root.innerHTML = `<div class="cm-fx" aria-hidden="true"><i class="cm-lines"></i><i class="cm-bar-t"></i><i class="cm-bar-b"></i></div>
     <div class="cm-back"></div>
     <div class="cm-target" aria-hidden="true"><i></i></div>
-    <div class="cm-box" role="menu" aria-label="喂他哪一句">
+    <div class="cm-box" role="menu" aria-label="叫他哪一句">
       <div class="cm-tag"><span>喂！</span></div>
       <ul class="cm-list">${options.map((o, i) => `<li class="cm-opt" role="menuitem" data-i="${i}" style="--i:${i}"><i class="cm-key">${i + 1}</i><span class="cm-txt">${esc(o.text)}</span></li>`).join('')}</ul>
       <div class="cm-meta"><span class="cm-hint"></span><b class="cm-time"><i></i></b></div>
@@ -44,7 +44,7 @@ export function createCallMenu({ options, touch = false }) {
       root.hidden = false;
       root.classList.remove('out'); root.classList.toggle('cursor', !!cursor);
       items.forEach(el => el.classList.remove('picked'));
-      hint.textContent = touch ? '點一句喂他 · 點外面取消' : cursor ? '1–5 或點一句 · 放開 E 取消' : '1–5／滑鼠上下 · 左鍵確定 · 放開取消';
+      hint.textContent = touch ? '點一句叫他 · 點外面取消' : cursor ? '1–5 或點一句 · 放開 E 取消' : '1–5／滑鼠上下 · 左鍵確定 · 放開取消';
       highlight(touch ? -1 : 0);
       if (touch) items.forEach(el => el.classList.remove('on'));
       root.classList.remove('open'); void root.offsetWidth; root.classList.add('open'); // restart the pop-in animation

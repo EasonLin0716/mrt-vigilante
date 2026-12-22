@@ -6,8 +6,11 @@ import { phaseAt, scheduleEvents, arrivalTime, q } from './schedule.js';
 import { lightOf } from './crowd.js';
 import { passengerPose } from './motion.js';
 import { judgeCallOut, callOutRoll, computeResults, isViolating, isDoorBlocking } from './rules.js';
+import { createPrankGame } from './prank.js';
 
-export function createGame({ seed = 1, config } = {}) {
+/** mode：'vigilante'（預設，《捷運糾察隊》）或 'prank'（《捷運搗蛋鬼》，見 prank.js；同一顆種子的乘客與人流相同）。 */
+export function createGame({ seed = 1, config, mode = 'vigilante' } = {}) {
+  if (mode === 'prank') return createPrankGame({ seed, config });
   const cfg = config ? { ...CONFIG, ...config } : CONFIG;
   const plan = generatePlan(seed, cfg);
   const all = plan.passengers;
@@ -257,6 +260,7 @@ export function createGame({ seed = 1, config } = {}) {
   refresh();
 
   return {
+    mode: 'vigilante',
     config: cfg,
     seed,
     endStation: endIdx,

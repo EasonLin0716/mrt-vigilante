@@ -81,6 +81,7 @@ export const CONFIG = Object.freeze({
 
   // 移動（SPEC §3）
   walkSpeed: 1.2,
+  playerSpeed: 6,           // 玩家空車時的走速（m/s）；實際速度 = playerSpeed × game.moveSpeedFactor()（紅燈約 2.1 m/s）。view 的 controls 與模擬玩家共用
   redSpeedFactor: 0.35,
 
   // 喂與巴掌（SPEC §6，2026-12-20 取代拍肩）
@@ -119,6 +120,66 @@ export const CONFIG = Object.freeze({
     Object.freeze({ min: 0.4, title: '熱心乘客' }),
     Object.freeze({ min: 0, title: '冷漠路人' }),
   ]),
+
+  // 《捷運搗蛋鬼》模式（docs/PRANKSTER-SPEC.md）：createGame({ seed, mode: 'prank' })。糾察隊模式完全不讀這一段。
+  prank: Object.freeze({
+    // 轉身甩包（撞人）：玩家轉身 swingAngle，背後的背包掃過一段扇形；掃到的、還沒被撞過的乘客全部算撞到
+    swingAngle: Math.PI / 2,  // 一次轉 90°（從按下時的朝向轉到 ±90°）
+    swingDuration: 0.25,      // 轉身花多久（畫面 ease-out；核心用它算包掃到每個人的時刻）
+    swingInner: 0.3,          // 扇形半徑：離玩家中心 0.3–0.8 m（背包貼在背上、甩出去的範圍）
+    swingOuter: 0.8,
+    swingHalfWidth: 0.18,     // 背包半寬：扇形起訖兩條邊各往外多算這麼寬（正後方偏一點點也撞得到）
+    swingCooldown: 1.2,       // 兩次甩包最短間隔（從甩下去那一刻算；揮空也算）
+    pointsBump: 100,
+    chainWindow: 2,           // 上一次撞到人（得分的那種）後幾秒內再撞到另一位算連撞
+    pointsChain: 50,
+    bumpSayDuration: 2.2,     // 被撞的人泡泡顯示多久
+    staggerDuration: 0.6,     // 踉蹌多久（look.stagger）
+    bumpLines: Object.freeze(['欸！你背包啦！', '背包拿下來好不好！', '撞到人不會說對不起喔？']),
+    // 卡門：開門上下車時站在門口（門檻區）擋路，每擋到一位穿過那扇門的乘客 +25（每站每人最多一次；不算連撞、不算進稱號）
+    blockHalfZ: 0.65,         // 門口區：|z − 門中心| ≤ 0.65（門扇內側）
+    blockMinX: 0.95,          // 而且 |x| ≥ 0.95、在開門那一側（門檻、兩片擋風玻璃之間，不是走道上）；車廂內牆 |x| = 1.45
+    pointsBlock: 25,
+    blockSayMax: 2,           // 每扇門每次開門最多 2 位被擋的人開口（與糾察隊的 doorSayMax 一樣）
+    blockSayDuration: 2.4,
+    blockSidestep: 0.35,      // 被擋的人在門檻附近往旁邊閃開（離玩家）的最大距離（只是姿勢，不動上下車時刻）
+    // 吃鹹酥雞
+    eatCooldown: 30,          // 從按下開始算；開局即可吃
+    eatDuration: 1.5,         // 吃的動作（state.eating）
+    pointsEat: 100,
+    maxEats: 20,              // 整局最多 20 口（含被保全抓到的那幾口）
+    // 保全
+    guardRange: 7,            // 玩家與保全的地面直線距離 ≤ 7 m 內撞人或吃＝失誤（只看距離，不看方向）
+    pointsFail: -150,
+    maxFails: 3,              // 第 3 次失誤 → 結局 C「被請下車」
+    whistleDuration: 1.8,     // 失誤後保全吹哨、指著玩家多久（look.whistle）
+    guardVisits: Object.freeze([4, 5]),
+    guardStay: Object.freeze([2, 3]),        // 每次待幾站
+    guardGap: 2,                             // 下車後至少隔 2 站才有下一位（a 站下車 → 最早 a+2 站上車）
+    guardFirstStation: 3,                    // 第一位最早在 R06（站索引 3）上車：開局約 70 s 沒有保全
+    guardLastStation: 24,                    // 最晚在 R27 下車（R28 是終點，不開門）
+    guardSpeed: 0.9,
+    guardEndPause: 6,                        // 巡邏到車廂端點停幾秒
+    guardPatrolZ: 10,                        // 巡邏端點 z = ±10（走道中線 x = 0）
+    guardBoardAt: 2.75,                      // 到站後幾秒穿過車門（下車人流 0.4–2.4 s 之後、上車人流 2.9 s 之前）
+    guardAlightAt: 0.5,                      // 到站後幾秒穿出車門（門 0.3 s 開完，他第一個下車）
+    guardDoorWait: 4,                        // 到站前幾秒就站在要下車的那扇門邊等
+    guardWaitX: 0.75,                        // 等下車時站的位置 |x|（門區內、走道帶邊）
+    guardPlatformAside: 0.85,                // 上車前在月台上站在門旁邊（沿 z 偏移），不擋下車的人
+    guardLines: Object.freeze({
+      bump: Object.freeze(['嗶——！不要推擠！', '嗶——！背包撞到人了！']),
+      eat: Object.freeze(['嗶——！車廂內禁止飲食！', '嗶——！鹹酥雞收起來！']),
+      block: Object.freeze(['嗶——！不要擋在車門口！', '嗶——！門口讓開！']),
+      out: Object.freeze(['嗶——！這位乘客，請下車！']),
+    }),
+    // 稱號：撞到人數 ÷ 上過車的乘客數（門檻由 tools/prank-sim.mjs 的模擬玩家定，見 docs/PRANKSTER-SPEC.md §2.5）
+    titles: Object.freeze([
+      Object.freeze({ min: 0.85, title: '紅線大魔王' }),
+      Object.freeze({ min: 0.55, title: '背包戰神' }),
+      Object.freeze({ min: 0.3, title: '白目乘客' }),
+      Object.freeze({ min: 0, title: '乖寶寶' }),
+    ]),
+  }),
 });
 
 // 前四種由主亂數流安排（生成器的配額與干擾者迴圈只走這四種，讓既有種子不變）；讓座俠 yield 另外安排。

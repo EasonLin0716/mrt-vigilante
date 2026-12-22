@@ -1,6 +1,9 @@
 // 一節紅線車廂（座標見 docs/ARCHITECTURE.md：+z 往淡水、x ∈ [-1.45,1.45]、門中心 z = ±2.5、±7.5）。
 // export createCar(B, scene) → { colliders, seats, doorIds, setLed(text, side, en), setPlatform(side|null, station), setLight('g'|'y'|'o'|'r'), setDoors('L'|'R'|null, t 0..1),
-//   setDoor(id, t), setScenery('tunnel'|'city'|'river'), setSpeed(m/s), setTally({caught,wrongSlaps,wrongCalls}), update(dt) }
+//   setDoor(id, t), setScenery('tunnel'|'city'|'river'), setSpeed(m/s), setTally({caught,wrongSlaps,wrongCalls}), update(dt),
+//   setMode('vigilante'|'prank') }
+// setMode('prank')（《捷運搗蛋鬼》）：重畫同一批貼圖，不多任何 mesh——起點旁那張海報換成「車廂內禁止飲食」的規則提示、其餘海報的頁尾換成該模式的提醒，
+//   觀察板改成四欄正字（撞人、卡門、吃雞、失誤；此時 setTally 收 { bumps, blocks, eats, fails }）。
 
 // Interior modelled on the Taipei Metro high-capacity cars (C371/C381): turquoise longitudinal benches on a stainless base,
 // navy priority seats (博愛座) in the end bays, glass windbreaks with yellow stanchions at every door-side bench end,
@@ -409,8 +412,10 @@ export function createCar(B, scene) {
   }
 
   // Posters (parody campaign, no operator logos) and the observation board.
+  const posterTex = []; let carMode = 'vigilante';
   for (const [side, z, kind] of POSTERS) {
     const s = side === 'L' ? -1 : 1, tex = drawPoster(B, scene, kind);
+    posterTex.push([tex, kind]);
     const m = new B.StandardMaterial('poster ' + kind, scene);
     m.diffuseTexture = tex; m.emissiveColor.set(.35, .35, .35); m.specularColor.set(0, 0, 0);
     box('frame', s < 0 ? -W - .02 : W - .015, s < 0 ? -W + .015 : W + .02, WIN_LO - .02, WIN_HI + .02, z - .5, z + .5);
@@ -421,7 +426,16 @@ export function createCar(B, scene) {
   boardMat.diffuseTexture = board; boardMat.emissiveColor.set(.45, .45, .45); boardMat.specularColor.set(0, 0, 0);
   box('frame', -1.0, 1.0, GANG_H + .005, H - .005, L - .03, L - .005);
   panel('observation board', 1.9, .44, 0, (GANG_H + H) / 2, L - .038, 'F', boardMat); boardMat.zOffset = -2;
-  function setTally({ caught = {}, wrongSlaps = 0, wrongCalls = 0 } = {}) { drawBoard(board, caught, wrongSlaps, wrongCalls); }
+  function setTally({ caught = {}, wrongSlaps = 0, wrongCalls = 0, bumps = 0, eats = 0, fails = 0, blocks = 0 } = {}) {
+    if (carMode === 'prank') drawPrankBoard(board, bumps, eats, fails, blocks); else drawBoard(board, caught, wrongSlaps, wrongCalls);
+  }
+  function setMode(mode) {
+    mode = mode === 'prank' ? 'prank' : 'vigilante';
+    if (mode === carMode) return;
+    carMode = mode;
+    for (const [tex, kind] of posterTex) paintPoster(tex, kind, mode);
+    setTally();
+  }
 
   // Merge static geometry per material.
   for (const [name, list] of statics) {
@@ -437,7 +451,7 @@ export function createCar(B, scene) {
   return {
     colliders: { bounds: { minX: -W, maxX: W, minZ: -L, maxZ: L }, boxes, circles },
     seats, doorIds: Object.keys(doors),
-    setLed, setLight, setScenery, setDoor, setTally, setPlatform,
+    setLed, setLight, setScenery, setDoor, setTally, setPlatform, setMode,
     setDoors(side, t) { for (const id in doors) setDoor(id, side && id[0] === side ? t : 0); },
     setSpeed(v) { speed = v; },
     update(dt) {
@@ -551,8 +565,19 @@ const POSTER_TEXT = {
   yield: { title: ['優先席', '不是審判席'], bad: '站著一直逼人讓座', good: '需要座位，好好問', foot: '讓座是好意，不是義務' },
 };
 
+// 《捷運搗蛋鬼》的規則提示（docs/PRANKSTER-SPEC.md §2.6）：佔用起點旁那張海報（糾察隊模式的「優先席不是審判席」）
+const PRANK_POSTER = { title: ['車廂內', '禁止飲食'], bad: '保全 7 m 內動手', good: '離保全 7 m 外', foot: '撞人、吃一口各 +100 · 被抓 −150 · 3 次請下車' };
+const PRANK_SLOT = 'yield';
+
 function drawPoster(B, scene, kind) {
-  const W = 640, Hh = 512, tex = new B.DynamicTexture('poster ' + kind, { width: W, height: Hh }, scene, true), c = tex.getContext(), t = POSTER_TEXT[kind];
+  const tex = new B.DynamicTexture('poster ' + kind, { width: 640, height: 512 }, scene, true);
+  paintPoster(tex, kind, 'vigilante');
+  return tex;
+}
+function paintPoster(tex, kind, mode) {
+  const prank = mode === 'prank', rules = prank && kind === PRANK_SLOT;
+  const W = 640, Hh = 512, c = tex.getContext(), t = rules ? PRANK_POSTER : POSTER_TEXT[kind];
+  c.textAlign = 'left'; c.textBaseline = 'alphabetic'; c.lineCap = 'butt';
   c.fillStyle = '#fbf7ee'; c.fillRect(0, 0, W, Hh);
   c.fillStyle = '#d7192f'; c.fillRect(0, 0, W, 112);
   c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = 'bold 44px "PingFang TC","Noto Sans TC",sans-serif';
@@ -566,14 +591,38 @@ function drawPoster(B, scene, kind) {
     if (good) c.arc(x0 + 40, y0 + 40, 22, 0, Math.PI * 2);
     else { c.moveTo(x0 + 20, y0 + 20); c.lineTo(x0 + 60, y0 + 60); c.moveTo(x0 + 60, y0 + 20); c.lineTo(x0 + 20, y0 + 60); }
     c.stroke();
-    drawPictogram(c, kind, good, x0 + 150, y0 + 150);
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    if (rules) drawGuardPictogram(c, good, x0 + 144, y0 + 150); else drawPictogram(c, kind, good, x0 + 150, y0 + 150);
+    c.textAlign = 'center'; c.textBaseline = 'middle';
     c.fillStyle = '#222'; c.font = 'bold 26px "PingFang TC","Noto Sans TC",sans-serif'; c.fillText(t.bad && (good ? t.good : t.bad), x0 + 144, y0 + 272);
   }
   // 頁尾：這張的提醒＋整個遊戲的玩法（海報是唯一的規則說明，SPEC §3）；太長就縮字
-  const foot = t.foot + ' · 先喂一聲，嗆你才修正他';
+  const foot = rules ? t.foot : t.foot + (prank ? ' · 保全 7 m 內別動手' : ' · 先喂一聲，嗆你才修正他');
   let fs = 22; do { c.font = `${fs}px "PingFang TC","Noto Sans TC",sans-serif`; } while (c.measureText(foot).width > W - 28 && --fs > 14);
   c.fillStyle = '#555'; c.fillText(foot, W / 2, 474);
   tex.update(); return tex;
+}
+
+// 保全（帽子、螢光背心）與背著後背包的你，中間標出距離：✕ 兩人很近（7 m 內），○ 隔得夠遠
+function drawGuardPictogram(c, good, cx, cy) {
+  const ink = '#333', gap = good ? 96 : 44, col = good ? '#2a9a3c' : '#d7192f';
+  const body = (x, y) => { c.fillStyle = ink; c.beginPath(); c.arc(x, y - 70, 20, 0, Math.PI * 2); c.fill(); c.fillRect(x - 15, y - 48, 30, 70); c.fillRect(x - 14, y + 22, 11, 50); c.fillRect(x + 3, y + 22, 11, 50); };
+  const gx = cx - gap, px = cx + gap;
+  body(gx, cy);
+  c.fillStyle = '#d4ec22'; c.fillRect(gx - 15, cy - 44, 30, 44); c.fillStyle = '#9aa3ad'; c.fillRect(gx - 15, cy - 20, 30, 5); // 背心與反光條
+  c.fillStyle = '#1c2a4d'; c.fillRect(gx - 22, cy - 96, 44, 16); c.fillRect(gx - 4, cy - 84, 34, 7); // 帽子與帽簷（面向你）
+  body(px, cy);
+  c.fillStyle = col; c.fillRect(px + 15, cy - 46, 26, 50); // 後背包
+  c.fillStyle = '#fff'; c.strokeStyle = ink; c.lineWidth = 3; c.fillRect(px - 38, cy - 22, 22, 28); c.strokeRect(px - 38, cy - 22, 22, 28); c.fillStyle = '#d7192f'; c.fillRect(px - 38, cy - 12, 22, 6); // 鹹酥雞紙袋
+  if (!good) { // 哨音
+    c.strokeStyle = col; c.lineWidth = 5; for (const r of [16, 28]) { c.beginPath(); c.arc(gx + 22, cy - 66, r, -.6, .6); c.stroke(); }
+  }
+  // 距離標示
+  const y = cy + 92; c.strokeStyle = c.fillStyle = col; c.lineWidth = 5;
+  c.beginPath(); c.moveTo(gx, y); c.lineTo(px, y); c.moveTo(gx, y - 9); c.lineTo(gx, y + 9); c.moveTo(px, y - 9); c.lineTo(px, y + 9); c.stroke();
+  c.font = 'bold 24px "PingFang TC","Noto Sans TC",sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  const label = good ? '7 m 以上' : '7 m 內', w = c.measureText(label).width + 14;
+  c.fillStyle = good ? '#e9f6ea' : '#fbe7e7'; c.fillRect(cx - w / 2, y - 16, w, 32); c.fillStyle = col; c.fillText(label, cx, y + 1);
 }
 
 function drawPictogram(c, kind, good, cx, cy) {
@@ -649,6 +698,23 @@ function zheng(c, x, y, n, size = 34) {
     for (let k = 0; k < 5 && drawn < n; k++, drawn++) { const [a, b, cc, d] = strokes[k]; c.beginPath(); c.moveTo(x + a, y + b); c.lineTo(x + cc, y + d); c.stroke(); }
     x += s + 14;
   }
+}
+// 《捷運搗蛋鬼》的觀察板：四欄正字（撞人、卡門、吃雞、失誤）。撞人最多一百多人，所以正字會換行。
+function drawPrankBoard(tex, bumps, eats, fails, blocks = 0) {
+  const c = tex.getContext(), w = 1024, h = 256, font = '"PingFang TC","Noto Sans TC",sans-serif';
+  c.fillStyle = '#f7f7f4'; c.fillRect(0, 0, w, h);
+  c.strokeStyle = '#c8c8c4'; c.lineWidth = 3; c.beginPath(); for (const x of [436, 596, 812]) { c.moveTo(x, 16); c.lineTo(x, h - 16); } c.stroke();
+  c.textAlign = 'left'; c.textBaseline = 'middle'; c.lineCap = 'round';
+  const wrapped = (x0, y0, n, size, perRow, color, pitchY) => { c.strokeStyle = color; c.lineWidth = 5; for (let row = 0; n > 0; row++, n -= perRow * 5) zheng(c, x0, y0 + row * pitchY, Math.min(n, perRow * 5), size); };
+  for (const [label, x, color, n, note] of [['撞人', 20, '#1d3f8f', bumps, '每人一次'], ['卡門', 452, '#1d3f8f', blocks, '每人 +25'], ['吃雞', 616, '#1d3f8f', eats, '30 秒一口'], ['失誤', 832, '#b3141f', fails, '3 次請下車']]) {
+    c.fillStyle = color; c.font = `bold 26px ${font}`; c.fillText(label, x, 24);
+    c.fillStyle = '#999'; c.font = `18px ${font}`; c.fillText(note, x + 64, 25);
+  }
+  wrapped(20, 50, Math.min(bumps, 250), 26, 10, '#1d3f8f', 41);
+  wrapped(452, 50, Math.min(blocks, 75), 26, 3, '#1d3f8f', 41);
+  wrapped(616, 54, Math.min(eats, 40), 30, 4, '#1d3f8f', 46);
+  wrapped(832, 70, Math.min(fails, 5), 44, 1, '#c0141f', 60);
+  tex.update();
 }
 function drawBoard(tex, caught, wrong, white) {
   const c = tex.getContext(), w = 1024, h = 256;

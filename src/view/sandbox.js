@@ -1,6 +1,6 @@
 // 灰盒展示：車廂 + 48 個假乘客 + 操作 + HUD，不接 src/core。按住 E／右鍵（喂）會在 console 印出 id 與距離；左鍵巴掌用簡化規則（違規者就算打對）。
 // 不匯出 API；window.__sandbox = { engine, scene, car, people, controls, hud, passengers } 方便除錯與自動測試。
-// URL：?nolock=1（免 Pointer Lock、失焦不暫停）、?debug=1（FPS／draw calls／renderer）、?touch=1（強制顯示手機操作）。
+// URL：?nolock=1（免 Pointer Lock、失焦不暫停）、?debug=1（FPS／draw calls／renderer）、?touch=1（強制顯示手機操作）、?guard=1（加三位保全看造型）。
 
 import { createCar } from './car.js';
 import { createPeopleView } from './people.js';
@@ -38,6 +38,12 @@ add({ pos: { x: -1.15, z: -9.3 }, heading: Math.PI / 2, seated: true, look: { ph
 const blocker = add({ pos: { x: -1.1, z: -2.5 }, heading: -Math.PI / 2, kind: 'violator', vtype: 'door', door: 'L1', look: { crossArms: true } });
 add({ pos: { x: .2, z: -3.0 }, heading: 0, turned: true, look: { huh: true } }); // 「蛤？」轉過來瞪人
 add({ pos: { x: -.3, z: -2.2 }, heading: Math.PI, look: { phone: 'quiet' } });
+// ?guard=1：《捷運搗蛋鬼》的保全外觀（正面、背面、吹哨指人），看造型用
+if (q.get('guard') === '1') {
+  add({ pos: { x: -.15, z: -8.7 }, heading: Math.PI, kind: 'guard', look: { guard: true } });
+  add({ pos: { x: .55, z: -8.95 }, heading: 0, kind: 'guard', look: { guard: true } });
+  add({ pos: { x: -.6, z: -8.2 }, heading: Math.PI * .9, kind: 'guard', turned: true, look: { guard: true, whistle: true, talking: true } });
+}
 // Seated passengers: every other seat, some with phones, buds, a 鹹酥雞 eater, a talker and someone carrying a closed bag.
 const seatLooks = [{ phone: 'quiet' }, {}, { phone: 'buds' }, { snack: 'eat' }, { talking: true }, { bag: 'front' }, { snack: 'carry' }, { phone: 'quiet' }, { bag: 'hand' }, {}];
 car.seats.filter((_, i) => i % 3 === 0).slice(0, 18).forEach((s, i) => add({ pos: { x: s.x, z: s.z }, heading: s.heading, seated: true, look: seatLooks[i % seatLooks.length] }));

@@ -1,11 +1,14 @@
 // Web Audio（SPEC §8）：AudioContext 在「上車」按下時才建立。短劇外放以 PannerNode 掛在手機位置；
 // 啪、嘖、關門警示、行駛低頻噪音、到站提示音全部程式合成；到站廣播讀 audio/announce/manifest.json，四語都在才依序播放，否則播提示音。
 // export createAudio({ base }) → { unlock(), setPaused(b), setListener(pos, forward), syncDrama([{id, pos}]), stopAll(),
-//   setSpeed(mps), setRate(k), whoosh(slow), slap(), tsk(), doorWarning(), ding(), chime(), announce(code) }
+//   setSpeed(mps), setRate(k), whoosh(slow), slap(), tsk(), doorWarning(), ding(), chime(), announce(code),
+//   whistle(long), munch(), thud(n), swish() }（後四個是《捷運搗蛋鬼》的哨音、咀嚼聲、背包撞擊聲、甩包揮空的風聲，一樣是合成的）
 // setRate(k)：子彈時間時外放短劇與行駛聲的播放速率（音高跟著降），1 = 正常。
 // 座標：Babylon 為左手系、Web Audio 為右手系，傳進來的位置與方向一律把 z 取負。
+// ?mute=1：整個遊戲靜音（自動化測試用）。所有聲音都經過 master 才到 ctx.destination（全 src/ 只有這一個出口，沒有 <audio>／new Audio()），所以把 master 歸零就全靜。
 
 const DRAMA_LINES = 12;
+const MUTE = typeof location !== 'undefined' && new URLSearchParams(location.search).get('mute') === '1';
 
 export function createAudio({ base = './audio' } = {}) {
   let ctx = null, master = null, rumble = null, rumbleGain = null, noiseBuf = null;
@@ -18,7 +21,7 @@ export function createAudio({ base = './audio' } = {}) {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     ctx = new AC();
-    master = ctx.createGain(); master.gain.value = .9; master.connect(ctx.destination);
+    master = ctx.createGain(); master.gain.value = MUTE ? 0 : .9; master.connect(ctx.destination);
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const d = noiseBuf.getChannelData(0); let last = 0;
     for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; d[i] = w; }
@@ -130,6 +133,36 @@ export function createAudio({ base = './audio' } = {}) {
     doorWarning() { if (!ctx) return; const t = now(); for (let i = 0; i < 4; i++) tone(t + i * .12, i % 2 ? 880 : 1175, .1, { type: 'square', peak: .07 }); },
     /** 到站開門提示：兩聲短音。 */
     ding() { if (!ctx) return; const t = now(); tone(t, 1319, .35, { peak: .14 }); tone(t + .18, 988, .5, { peak: .14 }); },
+    /** 保全的哨音：兩個接近的高頻加上滾珠的顫音；long = 失誤時吹長一點。 */
+    whistle(long = false) {
+      if (!ctx) return; const t = now(), dur = long ? .75 : .38;
+      const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.16, t + .02); g.gain.setValueAtTime(.16, t + dur - .06); g.gain.linearRampToValueAtTime(0, t + dur);
+      const trem = ctx.createOscillator(), depth = ctx.createGain(); trem.frequency.value = 34; depth.gain.value = .09; trem.connect(depth).connect(g.gain);
+      for (const f of [2850, 3080]) { const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(f * .96, t); o.frequency.linearRampToValueAtTime(f, t + .05); o.connect(g); o.start(t); o.stop(t + dur + .02); }
+      g.connect(master); trem.start(t); trem.stop(t + dur + .02);
+      noise(t, dur, { type: 'bandpass', freq: 3000, q: 4, peak: .12, attack: .01, decay: dur });
+    },
+    /** 吃鹹酥雞：三下酥脆的咬聲。 */
+    munch() {
+      if (!ctx) return; const t = now();
+      for (const [dt, f, pk] of [[0, 1900, .5], [.3, 1500, .42], [.62, 1700, .36], [.95, 1300, .28]]) { noise(t + dt, .07, { type: 'bandpass', freq: f, q: 1.2, peak: pk, attack: .004, decay: .07 }); noise(t + dt + .03, .05, { type: 'highpass', freq: 3200, peak: pk * .5, attack: .002, decay: .05 }); }
+    },
+    /** 後背包撞到人：一聲悶響。n = 這一甩撞到的第幾個人（1 起），越後面越大聲、越低沉。 */
+    thud(n = 1) {
+      if (!ctx) return; const t = now(), k = Math.min(1.9, 1 + (n - 1) * .35), f0 = 150 / Math.min(1.4, 1 + (n - 1) * .15);
+      const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(48, t + .18);
+      env(g, t, .75 * k, .004, .22); o.connect(g).connect(master); o.start(t); o.stop(t + .32);
+      noise(t, .12, { type: 'lowpass', freq: 520, peak: .65 * k, attack: .003, decay: .13 });
+      noise(t, .06, { type: 'bandpass', freq: 1400, q: .8, peak: .22 * k, attack: .002, decay: .06 }); // 布料／尼龍擦過的沙一聲
+    },
+    /** 甩包揮空：一聲輕的風聲（往下掃的濾波噪音），比子彈時間的 whoosh 短、小聲。 */
+    swish() {
+      if (!ctx) return; const t = now(), src = ctx.createBufferSource(); src.buffer = noiseBuf;
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.6;
+      f.frequency.setValueAtTime(1800, t); f.frequency.exponentialRampToValueAtTime(450, t + .22);
+      const g = ctx.createGain(); env(g, t, .22, .04, .2);
+      src.connect(f).connect(g).connect(master); src.start(t, Math.random()); src.stop(t + .32);
+    },
     chime() { if (!ctx) return; const t = now(); tone(t, 784, .7, { peak: .22 }); tone(t + .35, 1047, .9, { peak: .2 }); tone(t + .7, 1319, 1.1, { peak: .16 }); },
     /** 到站廣播：manifest 列出 <code>_zh/_tw/_hak/_en.mp3 四個都在才依序播放，否則（或任何載入失敗）播提示音。 */
     async announce(code) {

@@ -2,13 +2,23 @@
 // export createControls(B, scene, canvas, { colliders, obstacles:()=>[{x,z,r}], pickPredicate, nolock, touch, start:{x,z,yaw} }) →
 //   { camera, update(dt), getPlayer()→{x,z,yaw,pitch}, setSpeedFactor(f), pick(), pickAt(clientX, clientY), lock(), isTouch, isPortrait(), setPaused(b),
 //     onCall(cb({ hit:{id,distance}|null, source:'key'|'mouse'|'touch' })), onCallEnd(cb(source)), onSlap(cb(hit|null)), onPause(cb),
-//     onMenuKey(cb(i 0–4)), onMenuMove(cb(steps ±1)), onMenuPick(cb()), setMenuOpen(b), setSlapReady(b), setCallReady(b) }
+//     onMenuKey(cb(i 0–4)), onMenuMove(cb(steps ±1)), onMenuPick(cb()), setMenuOpen(b), setSlapReady('ready'|'reach'|''), setCallReady(b),
+//     setButtons({ call, slap })（手機兩顆鈕的字）, setCallCooldown(frac 0..1, text)（左邊那顆鈕的倒數環；《捷運搗蛋鬼》的「吃」）,
+//     setSwingMode(b), onFlick(cb({ dir, yaw0, source })), spin(toYaw, dur), spinning }
+// 《捷運搗蛋鬼》的轉身甩包（setSwingMode(true) 才有）：視角水平轉得夠快（FLICK_WINDOW 內累積超過門檻，滑鼠與手機各一個門檻）就發 onFlick，
+//   dir = +1 往右轉、−1 往左轉，yaw0 = 這一甩開始前（視窗起點）的朝向；spin(toYaw, dur) 讓視角 ease-out 轉到 toYaw，轉的期間不吃水平的視角輸入。
+// onCall 的 source：'key'（E）、'mouse'（右鍵）、'touch'（喂鈕）、'hold'（手機長按乘客）。opts.walkSpeed 預設 6 m/s（core 的 CONFIG.playerSpeed）。
 // 喂選單開著時（setMenuOpen(true)）：玩家不能移動、視角不動；Pointer Lock 下滑鼠上下移動／滾輪切換選項、左鍵確定（不會變成巴掌），數字鍵 1–5 直接選。
 
 const RADIUS = .22, WALK = 6.0, EYE = 1.6, PICK_RANGE = 3, MOUSE = .0022, DRAG = .0055;
+// 甩包的快甩判定：最近 FLICK_WINDOW ms 內同一方向累積轉了多少（弧度），而且垂直不超過水平的一半。
+// 滑鼠 1.15 rad／90 ms ≈ 12.8 rad/s（Pointer Lock 約 520 px、nolock 拖曳約 330 px）；手機 1.0 rad ≈ 182 px／90 ms。
+// 實測（最小加加速度曲線、真實時間送事件）：滑鼠轉身 180° 花 0.5 s 以上不觸發、90° 快甩 0.2 s 以內觸發；
+// 手機 200 px 拖 250 ms 以上不觸發、200 px／150 ms 與 250 px／100 ms 的快滑觸發（docs/PRANKSTER-SPEC.md 2.1）。觸發後 FLICK_REST ms 內不再判定。
+const FLICK_WINDOW = 90, FLICK_MOUSE = 1.15, FLICK_TOUCH = 1.0, FLICK_REST = 450;
 
 export function createControls(B, scene, canvas, opts = {}) {
-  const { colliders, obstacles = () => [], pickPredicate = () => false, nolock = false } = opts;
+  const { colliders, obstacles = () => [], pickPredicate = () => false, nolock = false, walkSpeed = WALK } = opts;
   const $ = id => document.getElementById(id);
   const touch = opts.touch ?? (matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window);
   const start = opts.start || { x: 0, z: -9.6, yaw: 0 };
@@ -20,7 +30,7 @@ export function createControls(B, scene, canvas, opts = {}) {
   let bob = 0, bobAmp = 0;
   scene.activeCamera = camera;
 
-  const keys = new Set(), listeners = { call: [], callEnd: [], slap: [], pause: [], menuKey: [], menuMove: [], menuPick: [] };
+  const keys = new Set(), listeners = { call: [], callEnd: [], slap: [], pause: [], menuKey: [], menuMove: [], menuPick: [], flick: [] };
   const emit = (k, v) => { for (const f of listeners[k]) f(v); };
   let speedFactor = 1, paused = false, menuOpen = false, menuAcc = 0, menuClosedAt = -1e9;
   const SLAP_GUARD = 300; // ms：選單剛關（選好、4 s 到、走遠）時手還在點，這段時間的左鍵／巴掌鈕不算巴掌
@@ -92,8 +102,8 @@ export function createControls(B, scene, canvas, opts = {}) {
       if (locked()) { menuAcc += e.movementY; while (Math.abs(menuAcc) >= MENU_STEP) { const d = Math.sign(menuAcc); menuAcc -= d * MENU_STEP; emit('menuMove', d); } }
       return;
     }
-    if (locked()) turn(e.movementX * MOUSE, e.movementY * MOUSE);
-    else if (nolock && drag) { drag.moved += Math.abs(e.movementX) + Math.abs(e.movementY); turn(e.movementX * MOUSE * 1.6, e.movementY * MOUSE * 1.6); }
+    if (locked()) turn(e.movementX * MOUSE, e.movementY * MOUSE, 'mouse');
+    else if (nolock && drag) { drag.moved += Math.abs(e.movementX) + Math.abs(e.movementY); turn(e.movementX * MOUSE * 1.6, e.movementY * MOUSE * 1.6, 'mouse'); }
   });
   addEventListener('pointerup', e => mouseButtons(e, e.target === canvas));
   addEventListener('wheel', e => { if (menuOpen && !touch) emit('menuMove', Math.sign(e.deltaY)); }, { passive: true });
@@ -102,7 +112,24 @@ export function createControls(B, scene, canvas, opts = {}) {
   addEventListener('blur', () => { keys.clear(); btn = 0; emit('callEnd', 'key'); emit('callEnd', 'mouse'); if (!nolock) pause(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && !nolock) pause(); });
 
-  function turn(dx, dy) { player.yaw += dx; player.pitch = Math.max(-1.2, Math.min(1.2, player.pitch + dy)); }
+  // 轉身甩包：快甩偵測與 ease-out 轉身
+  let swingMode = false, spin = null, flickRest = 0;
+  const flickLog = []; // [{ t, dx }]：最近的水平轉動
+  function turn(dx, dy, source = null) {
+    if (!spin) player.yaw += dx; // 轉身中不吃水平輸入（否則會轉過頭）
+    player.pitch = Math.max(-1.2, Math.min(1.2, player.pitch + dy));
+    if (!swingMode || !source || spin || paused || menuOpen) return;
+    const now = performance.now();
+    if (now < flickRest) return;
+    flickLog.push({ t: now, dx, dy });
+    while (flickLog.length && now - flickLog[0].t > FLICK_WINDOW) flickLog.shift();
+    let sx = 0, sy = 0; for (const e of flickLog) { sx += e.dx; sy += Math.abs(e.dy); }
+    const need = source === 'touch' ? FLICK_TOUCH : FLICK_MOUSE;
+    if (Math.abs(sx) < need || sy > Math.abs(sx) * .5) return;
+    const dir = Math.sign(sx), yaw0 = player.yaw - sx; // 這一甩開始前的朝向
+    flickLog.length = 0; flickRest = now + FLICK_REST;
+    emit('flick', { dir, yaw0, source });
+  }
 
   // ---------- touch ----------
   const ui = { root: $('touch'), stickEl: $('tStick'), look: $('tLook'), call: $('tCall'), slap: $('tSlap'), pause: $('tPause'), portrait: $('portrait') };
@@ -126,13 +153,13 @@ export function createControls(B, scene, canvas, opts = {}) {
     const startPress = (el, turns) => e => {
       if (e.pointerType === 'mouse') return;
       const p = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, timer: 0, turns };
-      p.timer = setTimeout(() => { p.timer = 0; if (!paused && !menuOpen) { const hit = pickAt(p.x0, p.y0); if (hit) doCall('touch', hit); } }, LONG_PRESS);
+      p.timer = setTimeout(() => { p.timer = 0; if (!paused && !menuOpen) { const hit = pickAt(p.x0, p.y0); if (hit) doCall('hold', hit); } }, LONG_PRESS);
       looks.set(e.pointerId, p); try { el.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
     };
     const movePress = e => {
       const p = looks.get(e.pointerId); if (!p || paused || menuOpen) return;
       if (p.timer && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) > 10) { clearTimeout(p.timer); p.timer = 0; }
-      if (p.turns) turn((e.clientX - p.x) * DRAG, (e.clientY - p.y) * DRAG);
+      if (p.turns) turn((e.clientX - p.x) * DRAG, (e.clientY - p.y) * DRAG, 'touch');
       p.x = e.clientX; p.y = e.clientY;
     };
     const endLook = e => { const p = looks.get(e.pointerId); if (p?.timer) clearTimeout(p.timer); looks.delete(e.pointerId); };
@@ -176,6 +203,12 @@ export function createControls(B, scene, canvas, opts = {}) {
 
   function update(dt) {
     const px0 = player.x, pz0 = player.z;
+    if (spin) { // 轉身甩包：ease-out（cubic）轉到 spin.to
+      spin.t = Math.min(spin.dur, spin.t + dt);
+      const u = spin.t / spin.dur, k = 1 - (1 - u) ** 3;
+      player.yaw = spin.from + (spin.to - spin.from) * k;
+      if (spin.t >= spin.dur) spin = null;
+    }
     if (!paused && !menuOpen) {
       const ks = .9 * dt;
       if (keys.has('ArrowLeft')) turn(-ks * 1.6, 0); if (keys.has('ArrowRight')) turn(ks * 1.6, 0);
@@ -183,7 +216,7 @@ export function createControls(B, scene, canvas, opts = {}) {
       let f = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0) + stick.y, s = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + stick.x;
       const len = Math.hypot(f, s); if (len > 1) { f /= len; s /= len; }
       if (len > .05) {
-        const v = WALK * speedFactor * dt, sy = Math.sin(player.yaw), cy = Math.cos(player.yaw);
+        const v = walkSpeed * speedFactor * dt, sy = Math.sin(player.yaw), cy = Math.cos(player.yaw);
         player.x += (sy * f + cy * s) * v; player.z += (cy * f - sy * s) * v;
       }
       resolve();
@@ -207,8 +240,22 @@ export function createControls(B, scene, canvas, opts = {}) {
     onMenuKey: f => listeners.menuKey.push(f), onMenuMove: f => listeners.menuMove.push(f), onMenuPick: f => listeners.menuPick.push(f),
     setMenuOpen(b) { if (menuOpen && !b) menuClosedAt = performance.now(); menuOpen = !!b; menuAcc = 0; },
     /** Mobile button glow: 巴掌 when the aimed passenger is taunting within reach; 喂 when someone is within call-out range. */
-    setSlapReady(b) { ui.slap?.classList.toggle('ready', !!b); },
+    setSlapReady(state) { ui.slap?.classList.toggle('ready', state === 'ready'); ui.slap?.classList.toggle('reach', state === 'reach'); }, // 'ready' 紅底（嗆聲中）、'reach' 黃框（1.2 m 內有人）、'' 平常
     setCallReady(b) { ui.call?.classList.toggle('ready', !!b); },
-    setPaused(b) { paused = !!b; if (b) { keys.clear(); stick.x = stick.y = 0; } },
+    /** 手機兩顆鈕的字（糾察隊：喂！／修正他；搗蛋鬼：吃／撞！）。 */
+    setButtons({ call, slap } = {}) { if (ui.call && call != null) { ui.call.textContent = call; ui.call.style.removeProperty('--cd'); ui.call.classList.remove('cooling'); } if (ui.slap && slap != null) ui.slap.textContent = slap; },
+    /** 左邊那顆鈕的倒數環：frac 1 → 0（0 = 可以按）；text 是鈕上的字（倒數秒數或原本的字）。 */
+    setCallCooldown(frac, text) {
+      if (!ui.call) return;
+      ui.call.classList.toggle('cooling', frac > 0); ui.call.style.setProperty('--cd', frac.toFixed(3));
+      if (text != null && ui.call.textContent !== text) ui.call.textContent = text;
+    },
+    setPaused(b) { paused = !!b; if (b) { keys.clear(); stick.x = stick.y = 0; spin = null; } },
+    /** 《捷運搗蛋鬼》：開啟快甩偵測（onFlick）。 */
+    setSwingMode(b) { swingMode = !!b; flickLog.length = 0; spin = null; },
+    onFlick: f => listeners.flick.push(f),
+    /** 轉身：視角在 dur 秒內 ease-out 轉到 toYaw（隨 update(dt) 推進，dt = 0 時停住）。 */
+    spin(toYaw, dur = .25) { spin = { from: player.yaw, to: toYaw, t: 0, dur }; flickLog.length = 0; },
+    get spinning() { return !!spin; },
   };
 }

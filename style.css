@@ -45,6 +45,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #120d0f; col
 .t-buttons { position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom)); z-index: 2; width: 188px; height: 96px; pointer-events: none; }
 .t-btn { position: absolute; pointer-events: auto; touch-action: none; border-radius: 50%; border: 2px solid rgba(255,255,255,.5); background: var(--panel); color: #fff; font: 700 15px/1 inherit; font-family: inherit; }
 .t-slap { right: 0; bottom: 0; width: 96px; height: 96px; font-size: 19px; }
+.t-slap.reach { border-color: var(--sign); color: var(--sign); box-shadow: 0 0 12px rgba(255,210,63,.55); }
 .t-slap.ready { background: var(--red); border-color: #fff; box-shadow: 0 0 14px rgba(215,25,47,.8); }
 .t-call { right: 112px; bottom: 11px; width: 74px; height: 74px; font-size: 18px; }
 .t-call.ready { background: var(--navy); border-color: var(--sign); color: var(--sign); box-shadow: 0 0 12px rgba(255,210,63,.55); }
@@ -231,4 +232,160 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #120d0f; col
   .cm-key { width: 20px; height: 20px; margin-top: -10px; left: 10px; font-size: 12px; }
   .cm-meta { margin-top: 6px; }
   .cm-hint { font-size: 11px; }
+}
+
+/* ================= 封面（模式選擇）與《捷運搗蛋鬼》（docs/PRANKSTER-SPEC.md） ================= */
+/* 封面：半透明，後面是活的車廂（鏡頭慢慢漂）。兩張卡片並排，矮螢幕也不捲動 */
+#screens.cover { background: linear-gradient(180deg, rgba(18,13,15,.7), rgba(18,13,15,.52) 45%, rgba(18,13,15,.86)); }
+.cover-box { width: min(980px, 100%); display: grid; gap: clamp(8px, 2.6vh, 22px); justify-items: center; text-align: center; }
+.cv-line { display: flex; align-items: center; gap: 10px; font-size: clamp(13px, 1.5vw, 17px); color: rgba(255,255,255,.9); font-weight: 600; }
+/* 站牌上的紅線站號牌：紅底白字，上面路線代號、下面站號 */
+.badge { display: inline-grid; place-items: center; align-content: center; width: 2.7em; height: 2.7em; border-radius: .45em; background: #e3002c; color: #fff; line-height: 1; font-weight: 800; box-shadow: 0 0 0 2px #fff; flex: none; }
+.badge b { font-size: 1.05em; } .badge i { font-style: normal; font-size: 1em; margin-top: .08em; font-variant-numeric: tabular-nums; }
+.cv-rail { position: relative; width: clamp(48px, 14vw, 200px); height: 6px; border-radius: 3px; background: #e3002c; margin-right: 8px; }
+.cv-rail::after { content: ""; position: absolute; right: -8px; top: 50%; margin-top: -8px; border: 8px solid transparent; border-left: 12px solid #e3002c; border-right: 0; }
+.cv-h { margin: 0; font-size: clamp(22px, 4.2vw, 46px); font-weight: 900; letter-spacing: .04em; line-height: 1.15; text-shadow: 0 2px 12px rgba(0,0,0,.7); }
+.cv-h span { color: #ff5b70; }
+.cv-cards { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(14px, 2.6vw, 30px); width: 100%; }
+.cv-card { display: grid; justify-items: center; align-content: center; gap: clamp(4px, 1.2vh, 10px); min-height: 44px; padding: clamp(12px, 3vh, 28px) 16px; border-radius: 18px; border: 3px solid transparent;
+  color: #fff; font-family: inherit; text-align: center; cursor: pointer; box-shadow: 0 8px 26px rgba(0,0,0,.45); transition: transform .12s ease-out, box-shadow .12s ease-out; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.cv-card.vig { background: linear-gradient(160deg, #e02038, #8a0e1d); border-color: #ff8090; }
+.cv-card.prank { background: linear-gradient(160deg, #ffd84f, #f1901c); border-color: #fff3c0; color: #14224f; }
+.cv-card:hover, .cv-card:focus-visible { transform: translateY(-4px) scale(1.015); box-shadow: 0 16px 36px rgba(0,0,0,.55); }
+.cv-card:focus-visible { outline: 4px solid #fff; outline-offset: 4px; }
+.cv-card:active { transform: scale(.985); }
+.cv-icon { width: clamp(70px, 11.5vw, 136px); height: auto; filter: drop-shadow(0 3px 0 rgba(0,0,0,.18)); }
+.cv-name { font-size: clamp(24px, 4vw, 44px); font-weight: 900; letter-spacing: .06em; line-height: 1.1; }
+.cv-name em { font-style: normal; }
+.cv-card.vig .cv-name em { color: var(--sign); } .cv-card.prank .cv-name em { color: #c4112a; }
+.cv-pitch { font-size: clamp(13px, 1.7vw, 19px); font-weight: 700; line-height: 1.3; }
+.cv-keys { font-size: clamp(11px, 1.25vw, 14px); padding: 4px 12px; border-radius: 999px; background: rgba(0,0,0,.26); line-height: 1.5; }
+.cv-card.prank .cv-keys { background: rgba(20,34,79,.15); }
+.cv-keys kbd, .cv-keys b { font: inherit; font-weight: 800; padding: 0 5px; border: 1px solid currentColor; border-radius: 4px; margin-right: 4px; }
+.cv-foot { color: rgba(255,255,255,.7); font-size: 13px; letter-spacing: .05em; }
+
+/* 標題的「回封面」、結算與結局的按鈕列 */
+.back { position: absolute; left: max(14px, env(safe-area-inset-left)); top: 12px; min-height: 44px; padding: 0 16px; border: 1px solid rgba(255,255,255,.4); border-radius: 999px; background: rgba(0,0,0,.25); color: #fff; font: inherit; font-size: 14px; cursor: pointer; }
+.back:hover, .back:focus-visible { border-color: #fff; outline: none; background: rgba(255,255,255,.12); }
+.btn-row { grid-column: 1 / -1; display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 4px; }
+.btn-row .go { margin-top: 0; min-height: 44px; }
+.go.ghost { background: transparent; box-shadow: 0 0 0 2px rgba(255,255,255,.55) inset; font-size: 16px; font-weight: 700; padding-left: 22px; padding-right: 22px; letter-spacing: .08em; }
+.post .go.ghost, .ticket .go.ghost { color: #333; box-shadow: 0 0 0 2px #9a9a9a inset; }
+
+/* 搗蛋鬼的標題：規則摘要 */
+.title-box.prank .big em { color: var(--sign); }
+.brief { list-style: none; margin: 16px auto 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; max-width: 860px; text-align: left; }
+.brief li { display: flex; gap: 10px; align-items: baseline; padding: 8px 12px; border-radius: 10px; background: rgba(255,255,255,.08); font-size: 14px; line-height: 1.45; }
+.brief b { flex: none; color: var(--sign); } .brief i { font-style: normal; font-weight: 800; color: #ffe14a; font-variant-numeric: tabular-nums; }
+.brief li.warn b, .brief li.warn i { color: #ff8474; }
+
+/* 搗蛋鬼的 HUD：上方資訊列（分數、失誤、保全距離）、提示、閃紅、肩帶、桌機按鍵提示 */
+.crosshair.soft { opacity: .45; transform: translate(-50%, -50%) scale(.7); }
+.pbar { position: absolute; left: 50%; top: max(10px, env(safe-area-inset-top)); transform: translateX(-50%); display: flex; align-items: stretch; padding: 5px 4px; border-radius: 12px; background: rgba(16,12,14,.74); white-space: nowrap; box-shadow: 0 2px 10px rgba(0,0,0,.35); }
+.pb { display: flex; align-items: baseline; gap: 7px; padding: 3px 14px; border-radius: 8px; }
+.pb + .pb { margin-left: 1px; box-shadow: -1px 0 0 rgba(255,255,255,.14); }
+.pb small { font-size: 12px; color: var(--dim); letter-spacing: .08em; }
+.pb b { font: 800 20px/1.1 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.pb.score b { min-width: 3.1em; text-align: right; } .pb.score.neg b { color: #ff8a8a; }
+.pb.fails u { text-decoration: none; margin: 0 1px; color: rgba(255,255,255,.22); } .pb.fails u.on { color: #ff4d3d; text-shadow: 0 0 6px rgba(255,77,61,.7); }
+.pb.guard b { min-width: 3.3em; text-align: right; } .pb.guard i { font-style: normal; font-size: 12px; min-width: 4em; text-align: left; color: var(--dim); }
+.pb.guard.off b { color: var(--dim); }
+.pb.guard.far b, .pb.guard.far i { color: #62e08c; }
+.pb.guard.near { background: var(--red); box-shadow: 0 0 12px rgba(215,25,47,.8); animation: guard-blink .5s steps(1) infinite; }
+.pb.guard.near small, .pb.guard.near b, .pb.guard.near i { color: #fff; }
+@keyframes guard-blink { 50% { background: #7d0f1c; box-shadow: none; } }
+.banner { position: absolute; left: 50%; top: calc(max(10px, env(safe-area-inset-top)) + 50px); transform: translateX(-50%); padding: 7px 18px; border-radius: 8px; background: var(--panel); font-size: 17px; font-weight: 800; letter-spacing: .06em; white-space: nowrap; animation: banner 2.4s ease-out forwards; }
+.banner.warn { background: var(--sign); color: #14224f; } .banner.bad { background: var(--red); } .banner.ok { background: #1f8a4c; }
+@keyframes banner { 0% { opacity: 0; translate: 0 -8px; } 8% { opacity: 1; translate: 0 0; } 85% { opacity: 1; } 100% { opacity: 0; } }
+.redflash { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 50%, rgba(215,25,47,.12) 30%, rgba(215,25,47,.62) 100%); animation: redflash .6s ease-out forwards; }
+@keyframes redflash { from { opacity: 1; } to { opacity: 0; } }
+.pkeys { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 10px; font-size: 14px; }
+.pkeys .k { padding: 5px 12px; border-radius: 6px; background: var(--panel); color: var(--dim); }
+.pkeys kbd { font: inherit; padding: 1px 7px; border: 1px solid currentColor; border-radius: 4px; margin-right: 6px; }
+.pkeys em { font-style: normal; font-variant-numeric: tabular-nums; }
+.pkeys .k.on { color: #14224f; background: var(--sign); font-weight: 800; }
+.pkeys.danger .k.on { color: #ffc2c2; background: #5c1119; outline: 2px dashed #ff4d3d; outline-offset: -2px; }
+/* 背包肩帶：畫面左右下緣各一條，從下緣往外側肩膀斜上去 */
+.strap { position: absolute; bottom: -6vh; width: clamp(28px, 4.6vw, 70px); height: 44vh; border-radius: 12px; background: linear-gradient(90deg, #18203c, #2c3a68 50%, #18203c); border: 2px solid #0c1226; box-shadow: 0 0 14px rgba(0,0,0,.45); }
+.strap::before { content: ""; position: absolute; inset: 0 22%; border-left: 2px dashed rgba(255,210,63,.55); border-right: 2px dashed rgba(255,210,63,.55); }
+.strap::after { content: ""; position: absolute; left: -8%; right: -8%; top: 30%; height: 20px; border-radius: 4px; background: linear-gradient(180deg, #9aa3ad, #5c646e); border: 2px solid #2a2f36; }
+.strap.l { left: 5.5vw; transform-origin: 50% 100%; transform: rotate(-17deg); } .strap.r { right: 5.5vw; transform-origin: 50% 100%; transform: rotate(17deg); }
+#hud.jolt .strap.l { animation: strap-l .3s ease-out; } #hud.jolt .strap.r { animation: strap-r .3s ease-out; }
+@keyframes strap-l { 40% { transform: rotate(-12deg) translateY(10px); } } @keyframes strap-r { 40% { transform: rotate(22deg) translateY(10px); } }
+/* 後方雷達：畫面下方正中的半圓 canvas（桌機在按鍵提示上方；手機在搖桿與按鈕之間、稍微偏左，避開右下的紙袋） */
+.radar { position: absolute; left: 50%; bottom: 46px; width: 160px; height: 86px; transform: translateX(-50%); pointer-events: none; }
+.radar canvas { display: block; width: 100%; height: 100%; }
+#hud.touch .radar { bottom: max(4px, env(safe-area-inset-bottom)); left: 41%; width: 150px; height: 81px; }
+/* 卡門中：雷達正上方的小標籤（保全 7 m 內變紅） */
+.blocktag { position: absolute; left: 50%; bottom: 138px; transform: translateX(-50%); padding: 3px 12px; border-radius: 999px; background: var(--sign); color: #14224f; font-size: 15px; font-weight: 900; letter-spacing: .08em; box-shadow: 0 0 12px rgba(255,210,63,.6); pointer-events: none; }
+.blocktag.danger { background: #5c1119; color: #ffc2c2; outline: 2px dashed #ff4d3d; box-shadow: none; }
+#hud.touch .blocktag { left: 41%; bottom: calc(max(4px, env(safe-area-inset-bottom)) + 86px); }
+/* 轉身甩包：背包從轉向的反側畫面邊緣甩進來再甩出去（CSS，不佔 draw call）；肩帶跟著往反方向斜一下 */
+.bagfx { position: absolute; bottom: 4vh; left: 0; width: 34vh; height: 40vh; opacity: 0; pointer-events: none; border-radius: 30% 30% 18% 18% / 24% 24% 14% 14%;
+  background: radial-gradient(ellipse at 40% 30%, #3a4c86, #1f2b52 70%); border: 3px solid #0c1226; box-shadow: 0 6px 24px rgba(0,0,0,.55); }
+.bagfx::before { content: ""; position: absolute; left: 12%; right: 12%; top: 16%; border-top: 3px dashed rgba(255,210,63,.75); }
+.bagfx i { position: absolute; left: 18%; right: 18%; bottom: 10%; height: 38%; border-radius: 14% 14% 20% 20%; background: #2c3a68; border: 2px solid #0c1226; }
+.bagfx i::after { content: ""; position: absolute; left: 10%; right: 10%; top: 14%; border-top: 2px dashed rgba(255,210,63,.6); }
+.bagfx.l { animation: bag-l .36s ease-out; } .bagfx.r { left: auto; right: 0; animation: bag-r .36s ease-out; }
+@keyframes bag-l { 0% { opacity: 1; transform: translateX(-105%) rotate(-30deg); } 45% { opacity: 1; transform: translateX(-38%) rotate(8deg); } 100% { opacity: 1; transform: translateX(-110%) rotate(-20deg); } }
+@keyframes bag-r { 0% { opacity: 1; transform: translateX(105%) rotate(30deg); } 45% { opacity: 1; transform: translateX(38%) rotate(-8deg); } 100% { opacity: 1; transform: translateX(110%) rotate(20deg); } }
+#hud.swing-r .strap.l { animation: strap-sl .34s ease-out; } #hud.swing-r .strap.r { animation: strap-sr .34s ease-out; }
+#hud.swing-l .strap.l { animation: strap-sr2 .34s ease-out; } #hud.swing-l .strap.r { animation: strap-sl2 .34s ease-out; }
+@keyframes strap-sl { 40% { transform: rotate(-27deg) translateX(-14px); } } @keyframes strap-sr { 40% { transform: rotate(8deg) translateX(-10px); } }
+@keyframes strap-sr2 { 40% { transform: rotate(-8deg) translateX(10px); } } @keyframes strap-sl2 { 40% { transform: rotate(27deg) translateX(14px); } }
+/* 手機兩顆鈕：「甩！」甩得到人就亮黃、「吃」冷卻時是一圈倒數；保全在 7 m 內時兩顆都變成紅色虛線框 */
+#touch.prank .t-slap.ready { background: var(--sign); color: #14224f; border-color: #fff; box-shadow: 0 0 16px rgba(255,210,63,.85); }
+#touch.prank .t-call { font-size: 20px; border-color: var(--sign); color: var(--sign); }
+#touch.prank .t-call.cooling { border-color: rgba(255,255,255,.35); color: rgba(255,255,255,.8); font-variant-numeric: tabular-nums; background: conic-gradient(rgba(255,255,255,.3) calc(var(--cd, 0) * 1turn), rgba(16,12,14,.62) 0); }
+#touch.prank.danger .t-btn { border-color: #ff4d3d; border-style: dashed; }
+#touch.prank.danger .t-slap.ready { background: #5c1119; color: #ffc2c2; box-shadow: 0 0 12px rgba(215,25,47,.7); }
+#touch.prank.danger .t-call:not(.cooling) { color: #ff8a8a; }
+/* 場景標籤：被撞的人的抱怨（人在畫面外時貼在那一側的邊緣，帶箭頭）、保全的哨音、撞過的記號 */
+.lbl.say.edge::after { display: none; }
+.lbl.say.edge.l::before { content: "◀ "; color: #e58a1f; } .lbl.say.edge.r::after { display: inline; position: static; content: " ▶"; border: 0; margin: 0; color: #e58a1f; }
+.lbl.say.bump { border: 2px solid #e58a1f; }
+.lbl.say.guard { background: var(--navy); color: #fff; border: 2px solid #d4ec22; font-size: 17px; font-weight: 900; letter-spacing: 1px; }
+.lbl.say.guard::after { border-top-color: var(--navy); }
+.lbl.bumped-mark { font-size: 22px; line-height: 1; opacity: .92; filter: drop-shadow(0 1px 2px rgba(0,0,0,.6)); }
+
+/* 結局 C 的惡搞罰單（戲仿，非真實文件；不用任何機關名義或標誌） */
+.ticket { width: min(600px, 100%); background: #fffdf2 repeating-linear-gradient(0deg, transparent 0 27px, rgba(20,34,79,.05) 27px 28px); color: #1c1c1c; border-radius: 6px; border-top: 10px solid var(--red); padding: 16px 20px 18px; display: grid; gap: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.5); }
+.ticket .col { display: grid; gap: 10px; min-width: 0; align-content: start; }
+.tk-hd { display: flex; align-items: center; gap: 12px; border-bottom: 2px solid #1c1c1c; padding-bottom: 8px; }
+.tk-title { font-size: 24px; font-weight: 900; letter-spacing: .12em; }
+.tk-no { font: 13px ui-monospace, Menlo, monospace; color: #777; }
+.tk-stamp { margin-left: auto; padding: 3px 10px 4px; border: 3px solid var(--red); border-radius: 8px; color: var(--red); font-size: 18px; font-weight: 900; line-height: 1.1; text-align: center; transform: rotate(-7deg); letter-spacing: .1em; }
+.tk-stamp small { display: block; font-size: 10px; letter-spacing: .04em; }
+.ticket dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 15px; line-height: 1.45; }
+.ticket dt { color: #666; white-space: nowrap; } .ticket dd { margin: 0; }
+.ticket .fine-amt b { font-size: 1.25em; color: var(--red); font-variant-numeric: tabular-nums; }
+.tk-act { padding: 6px 10px; border: 2px solid #1c1c1c; font-size: 20px; font-weight: 900; letter-spacing: .1em; text-align: center; background: rgba(255,255,255,.6); }
+.tk-note { margin: 0; font-size: 12.5px; line-height: 1.5; color: #555; }
+.ticket .stat { font-size: 13px; color: #444; background: #efece0; border-radius: 6px; padding: 6px 10px; font-variant-numeric: tabular-nums; }
+.ticket .end { text-align: center; font-weight: 800; color: var(--red); font-size: 18px; }
+
+/* 矮螢幕（手機橫向 844×390、667×375）：全部塞進一個畫面，不捲動 */
+@media (max-height: 500px) {
+  .cover-box { gap: 8px; }
+  .cv-card { padding: 10px 12px; border-radius: 14px; gap: 3px; }
+  .cv-icon { width: clamp(58px, 9.5vw, 84px); }
+  .cv-name { font-size: clamp(22px, 3.6vw, 32px); }
+  .cv-foot { font-size: 12px; }
+  .title-box.prank .big { font-size: clamp(30px, 12vh, 58px); }
+  .title-box.prank .sub { margin-top: 2px; font-size: 12px; }
+  .brief { margin-top: 8px; gap: 5px 10px; } .brief li { padding: 4px 10px; font-size: 12px; line-height: 1.35; }
+  .title-box.prank .fine { margin-top: 8px; font-size: 11.5px; }
+  .back { top: 8px; font-size: 13px; }
+  .pbar { top: max(6px, env(safe-area-inset-top)); padding: 3px; } .pb { padding: 2px 10px; gap: 5px; } .pb b { font-size: 17px; } .pb small, .pb.guard i { font-size: 11px; }
+  .banner { top: calc(max(6px, env(safe-area-inset-top)) + 40px); font-size: 15px; padding: 5px 14px; }
+  .strap { height: 40vh; } .strap.l { left: 1.5vw; } .strap.r { right: 1.5vw; } .strap::after { height: 14px; }
+  .radar { width: 136px; height: 73px; bottom: 40px; } #hud.touch .radar { width: 136px; height: 73px; }
+  .blocktag { bottom: 118px; font-size: 13px; padding: 2px 10px; } #hud.touch .blocktag { bottom: calc(max(4px, env(safe-area-inset-bottom)) + 78px); }
+  .ticket { width: min(840px, 100%); grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; padding: 10px 16px 12px; align-items: center; border-top-width: 7px; }
+  .ticket .col { gap: 7px; }
+  .tk-hd { padding-bottom: 5px; } .tk-title { font-size: 19px; } .tk-stamp { font-size: 15px; padding: 2px 8px 3px; }
+  .ticket dl { font-size: 12.5px; gap: 3px 10px; line-height: 1.4; }
+  .tk-act { font-size: 16px; padding: 4px 8px; } .tk-note { font-size: 11px; line-height: 1.4; }
+  .ticket .stat { font-size: 12px; padding: 5px 8px; } .ticket .end { font-size: 16px; }
+  .go.ghost { font-size: 14px; padding-left: 16px; padding-right: 16px; }
 }

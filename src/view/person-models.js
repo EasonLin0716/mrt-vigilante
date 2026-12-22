@@ -19,12 +19,14 @@ const OUTFITS = [
   { skin: '#cf9d7a', hair: '#3b302b', style: 'short', top: '#a33a46', sleeves: 'long', legs: '#3d414b', shoes: '#cfc8b8' },
   // 長輩（look.elder）：白髮、毛衣背心；只給長輩用，一般乘客的 made % BASE_OUTFITS 抽不到
   { skin: '#d0a07e', hair: '#ecebe6', style: 'short', top: '#7d6a55', sleeves: 'long', legs: '#b9ad94', shoes: '#3a322c' },
+  // 保全（《捷運搗蛋鬼》，look.guard）：深藍制服、帽子、螢光黃背心（做在軀幹 mesh 裡）
+  { skin: '#d6a985', hair: '#17171a', style: 'cap', cap: '#1c2a4d', top: '#1c2a4d', sleeves: 'long', legs: '#172038', shoes: '#141416', vest: '#d4ec22' },
 ];
 
 const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
 
 // Closed, smooth-shaded shapes with vertex colours (one material for every person).
-function sculptor() {
+export function sculptor() {
   const positions = [], normals = [], colors = [], indices = [];
   const add = (points, faces, color) => {
     const n = points.map(() => [0, 0, 0]);
@@ -77,6 +79,10 @@ const PARTS = {
     s.stack([[0, .155, .105], [.16, .16, .11], [.32, .185, .118], [.44, .2, .115], [.5, .15, .1], [.53, .07, .06]], o.top, 12);
     s.stack([[.48, .05, .05], [.60, .048, .05]], o.skin, 8); // neck
     if (!sh) s.ball(0, .52, -.02, .12, .03, .08, o.top);
+    if (o.vest) { // 背心套在軀幹外面一圈，腰和胸各一條銀色反光帶
+      s.stack([[.0, .166, .116], [.16, .171, .121], [.32, .196, .129], [.43, .209, .124], [.475, .16, .108]], o.vest, 12);
+      s.stack([[.1, .172, .122], [.14, .174, .124]], '#dfe4e8', 12); s.stack([[.27, .19, .129], [.31, .198, .132]], '#dfe4e8', 12);
+    }
     return s;
   },
   head: o => {
@@ -127,7 +133,7 @@ const ACCESSORIES = {
   snackClosed: () => snackBag(sculptor()).block(-.058, .058, .155, .185, -.022, .022, '#e9e1cf').block(-.058, .058, .165, .175, -.024, .024, '#c62a2a'),
   skewer: () => sculptor().block(-.0025, .0025, -.15, 0, -.0025, .0025, '#d8c088').ball(0, -.14, 0, .02, .018, .018, '#cf8428', 6),
 };
-function snackBag(s) {
+export function snackBag(s) {
   return s.block(-.06, .06, 0, .17, -.035, .035, '#f4efe2').block(-.0605, .0605, .1, .125, -.0355, .0355, '#c62a2a')
     .ball(-.025, .06, .036, .016, .012, .002, '#d4ab68', 6).ball(.03, .035, .036, .012, .01, .002, '#d9b373', 6).ball(.012, .14, .036, .01, .008, .002, '#d4ab68', 6)
     .ball(.032, .075, -.036, .014, .011, .002, '#d4ab68', 6);
@@ -170,6 +176,7 @@ function buildStudio(B, scene) {
   for (const [k, f] of Object.entries(ACCESSORIES)) { const m = f().mesh(B, scene, 'acc ' + k, material); m.isVisible = false; sources[k] = m; }
   const proxy = B.MeshBuilder.CreateBox('pick proxy', { size: 1 }, scene); proxy.isVisible = false; proxy.isPickable = false;
   sources.proxy = proxy;
+  sources.guardBadge = guardBadge(B, scene);
   const cache = new Map();
   return {
     material, sources,
@@ -182,7 +189,8 @@ function roundRect(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcT
 
 export function createPeople(B, scene) {
   const studio = buildStudio(B, scene), S = studio.sources;
-  const rigs = new Map(), free = [], freeElder = [];
+  const rigs = new Map(), free = [], freeElder = [], freeGuard = [];
+  const poolOf = outfit => (outfit === GUARD ? freeGuard : outfit === ELDER ? freeElder : free);
   let made = 0;
 
   function makeRig(outfit) {
@@ -217,6 +225,10 @@ export function createPeople(B, scene) {
     r.steam = [0, 1].map(() => { const m = inst(S.steam, 'steam', r.snack, 0, .3, 0); m.billboardMode = B.Mesh.BILLBOARDMODE_ALL; return m; });
     r.proxy = S.proxy.createInstance('pick'); r.proxy.parent = root; r.proxy.isVisible = false;
     r.proxy.isPickable = true; r.proxy.metadata = { person: r };
+    if (outfit === GUARD) { // 「保全」字牌：胸前與背後
+      inst(S.guardBadge, 'guard badge', torso, 0, .37, .128).rotation.y = Math.PI;
+      inst(S.guardBadge, 'guard badge', torso, 0, .36, -.128).scaling.setAll(1.3);
+    }
     root.setEnabled(false);
     return r;
   }
@@ -401,6 +413,30 @@ export function createPeople(B, scene) {
     if (look.huh && r.hitT < 0) { headPitch -= .08; headRoll -= .18; }
     show(r.what, !!look.huh && r.hitT < 0);
 
+    // ---- 《捷運搗蛋鬼》----
+    // 被撞過的人之後一直瞪著玩家
+    if (look.glare && player && !p.turned) {
+      const want = wrap(Math.atan2(player.x - p.pos.x, player.z - p.pos.z) - r.yaw);
+      r.glareAmt = mix(r.glareAmt || 0, Math.abs(want) < 2 ? 1 : 0, ease(dt, 6));
+      headYaw = mix(headYaw, clamp(want, -1.25, 1.25), r.glareAmt); headPitch = mix(headPitch, -.06, r.glareAmt);
+    } else r.glareAmt = 0;
+    // 被撞的那一下：往遠離玩家的方向踉蹌一步再站回來（坐著的人只有上身晃一下）
+    if (look.stagger) { if (!r.stagOn) { r.stagOn = true; r.stagT = 0; } r.stagT += dt; } else r.stagOn = false;
+    if (r.stagOn) {
+      const k = Math.min(1, r.stagT / .6), snap = Math.sin(Math.PI * Math.min(1, k * 1.2)) * (1 - .35 * k);
+      const f = p.bumpFrom, dx = f ? p.pos.x - f.x : 0, dz = f ? p.pos.z - f.z : 1, l = Math.hypot(dx, dz) || 1, c = Math.cos(r.yaw), s = Math.sin(r.yaw);
+      const lx = (dx * c - dz * s) / l, lz = (dx * s + dz * c) / l;
+      if (!seated) r.figure.position.set(lx * .14 * snap, 0, lz * .14 * snap);
+      r.torso.rotation.x += lz * .24 * snap; r.torso.rotation.z -= lx * .22 * snap; headPitch -= lz * .18 * snap; headRoll += lx * .15 * snap;
+      r.lurched = true;
+    } else if (r.lurched) { r.figure.position.set(0, 0, 0); r.torso.rotation.z = 0; r.lurched = false; }
+    // 保全吹哨：左手把哨子湊到嘴邊，右手伸直指著玩家
+    if (look.whistle) {
+      r.left.arm.rotation.set(-1.0, 0, -.25); r.left.forearm.rotation.set(-2.2, .5, 0);
+      r.right.arm.rotation.set(-1.45 + .04 * Math.sin(t * 11), 0, .05); r.right.forearm.rotation.set(-.08, 0, 0);
+      r.torso.rotation.x += .06; headPitch -= .04;
+    }
+
     // hit: head snaps sideways, red handprint stays, stars circle for a moment
     if (p.slapped && !r.wasSlapped) r.hitT = 0;
     r.wasSlapped = !!p.slapped;
@@ -434,16 +470,17 @@ export function createPeople(B, scene) {
         seen.add(p.id);
         let r = rigs.get(p.id);
         if (!r) {
-          const elder = !!p.look?.elder, pool = elder ? freeElder : free;
-          r = pool.pop() || makeRig(elder ? ELDER : p.outfit ?? (made++ % BASE_OUTFITS));
+          const elder = !!p.look?.elder, guard = !!p.look?.guard, pool = guard ? freeGuard : elder ? freeElder : free;
+          r = pool.pop() || makeRig(guard ? GUARD : elder ? ELDER : p.outfit ?? (made++ % BASE_OUTFITS));
           r.id = p.id; r.last = null; r.hitT = r.fixT = -1; r.retortKey = null; r.retortT = 0; r.glareT = 0; r.turnAmt = 0; r.walk = 0; r.wasSlapped = !!p.slapped; r.wasCorrected = !!p.corrected;
-          r.yaw = p.heading ?? 0; r.scale = .93 + (hash(p.id) % 8) / 100; r.proxy.metadata.id = p.id;
+          r.stagOn = false; r.glareAmt = 0; if (r.lurched) { r.figure.position.set(0, 0, 0); r.torso.rotation.z = 0; r.lurched = false; }
+          r.yaw = p.heading ?? 0; r.scale = guard ? 1 : .93 + (hash(p.id) % 8) / 100; r.proxy.metadata.id = p.id;
           r.root.setEnabled(true); rigs.set(p.id, r);
         }
         const cp = scene.activeCamera?.globalPosition; r.camD = cp ? Math.hypot(p.pos.x - cp.x, p.pos.z - cp.z) : 3;
         pose(r, p, dt, player);
       }
-      for (const [id, r] of rigs) if (!seen.has(id)) { r.root.setEnabled(false); rigs.delete(id); (r.outfit === ELDER ? freeElder : free).push(r); }
+      for (const [id, r] of rigs) if (!seen.has(id)) { r.root.setEnabled(false); rigs.delete(id); poolOf(r.outfit).push(r); }
     },
     /** Play the slap reaction right now (also triggered automatically when passenger.slapped turns true). */
     hit(id) { const r = rigs.get(id); if (r) r.hitT = 0; },
@@ -456,5 +493,21 @@ export function createPeople(B, scene) {
   };
 }
 
-const BASE_OUTFITS = 10, ELDER = 10;
+const BASE_OUTFITS = 10, ELDER = 10, GUARD = 11;
+
+// 保全背心上的「保全」字牌（與 glTF 版同一款）：螢光黃底、上下銀色反光帶、深藍字
+function guardBadge(B, scene) {
+  const tex = new B.DynamicTexture('guard badge', { width: 256, height: 128 }, scene, true), c = tex.getContext();
+  c.fillStyle = '#d4ec22'; c.fillRect(0, 0, 256, 128);
+  c.fillStyle = '#dfe4e8'; c.fillRect(0, 0, 256, 20); c.fillRect(0, 108, 256, 20);
+  c.fillStyle = '#9aa2aa'; c.fillRect(0, 20, 256, 3); c.fillRect(0, 105, 256, 3);
+  c.fillStyle = '#141d36'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = 'bold 70px "PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif';
+  c.fillText('保 全', 128, 66);
+  tex.update();
+  const m = new B.StandardMaterial('guard badge', scene);
+  m.diffuseTexture = tex; m.emissiveColor.set(.35, .35, .35); m.specularColor.set(0, 0, 0); m.backFaceCulling = false; m.zOffset = -2;
+  const mesh = B.MeshBuilder.CreatePlane('guard badge', { width: .2, height: .1 }, scene);
+  mesh.material = m; mesh.isVisible = false; mesh.isPickable = false;
+  return mesh;
+}
 function hash(v) { const s = String(v); let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h; }

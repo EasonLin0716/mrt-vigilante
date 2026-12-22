@@ -33,14 +33,17 @@ const OUTFITS = [
   { body: 'm_suit', skin: '#d6a985', hair: '#d9d8d3', top: '#5d5a52', bottom: '#6b6558', shirt: '#e9e3d4', detail: '#5d5a52', shoes: '#2a2420' },
   { body: 'm_casual', skin: '#c99a78', hair: '#b9b8b3', top: '#4e5d4a', bottom: '#8a8170', shoes: '#2d2a2a', sole: '#2a2420' },
   { body: 'w_casual', skin: '#dcb391', hair: '#d6d4d0', top: '#7b5a78', bottom: '#4b4a52', shoes: '#3c3734' },
+  // 保全（《捷運搗蛋鬼》，look.guard）：深藍制服外套與長褲、淺藍襯衫、深色領帶；螢光黃背心直接塗在軀幹的三角形上（vest，見 outfitColors），不多一個 draw call
+  { body: 'm_suit', skin: '#d6a985', hair: '#17171a', top: '#1c2a4d', bottom: '#172038', shirt: '#a9c4e6', detail: '#141d36', shoes: '#141416', sole: '#141416', vest: '#d4ec22' },
 ];
-const BASE_OUTFITS = 12, ELDER_MEN = [12, 13, 14], ELDER_ALL = [12, 13, 14, 15];
+const BASE_OUTFITS = 12, ELDER_MEN = [12, 13, 14], ELDER_ALL = [12, 13, 14, 15], GUARD = 16;
 // parents first; C = which legacy part's cumulative rotation the bone follows
 const JOINTS = ['Root', 'Hips', 'Abdomen', 'Torso', 'Chest', 'Neck', 'Head',
   'Shoulder.L', 'UpperArm.L', 'LowerArm.L', 'Hand.L', 'Shoulder.R', 'UpperArm.R', 'LowerArm.R', 'Hand.R',
   'UpperLeg.L', 'LowerLeg.L', 'Foot.L', 'UpperLeg.R', 'LowerLeg.R', 'Foot.R'];
 
 const SNACK_AT = { x: -.05, y: -.33, z: .27, ys: -.22, zs: .33 }; // 紙袋底部在胸口骨頭座標（+x 右、+y 上、+z 前；站著／坐著）
+const GUARD_BADGE = { fy: -.1, fz: .135, by: -.1, bz: -.118 };     // 保全字牌在胸口骨頭座標：胸前、背後
 const EAT_CYCLE = 3.6; // 一口鹹酥雞的循環秒數
 const PHONE_KEY = { quiet: 1, buds: 2, loud: 3 }, BAG_KEY = { back: 1, front: 2, hand: 3 };
 const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
@@ -107,6 +110,9 @@ const ACCESSORIES = {
   snackClosed: () => snackBag(sculptor()).block(-.058, .058, .155, .185, -.022, .022, '#e9e1cf').block(-.058, .058, .165, .175, -.024, .024, '#c62a2a'),
   // 竹籤（沿 -y，手指方向），尖端插一塊鹹酥雞
   skewer: () => sculptor().block(-.0025, .0025, -.15, 0, -.0025, .0025, '#d8c088').ball(0, -.14, 0, .02, .018, .018, '#cf8428', 6),
+  // 保全帽（頭部座標：下巴約 y 0、頭頂約 .25）：深藍帽身蓋住頭髮、前面一片帽舌、帽身正面一條螢光黃識別帶
+  guardCap: () => sculptor().stack([[.15, .118, .132, -.008], [.2, .12, .134, -.01], [.26, .108, .12, -.014], [.29, .07, .08, -.016]], '#1c2a4d', 12)
+    .block(-.09, .09, .15, .164, .09, .225, '#141d36').block(-.06, .06, .185, .222, .118, .13, '#d4ec22'),
 };
 function snackBag(s) {
   return s.block(-.06, .06, 0, .17, -.035, .035, '#f4efe2')
@@ -160,7 +166,24 @@ function buildStudio(B, scene) {
   for (const [k, f] of Object.entries(ACCESSORIES)) { const m = f().mesh(B, scene, 'acc ' + k, material); m.isVisible = false; sources[k] = m; }
   const proxy = B.MeshBuilder.CreateBox('pick proxy', { size: 1 }, scene); proxy.isVisible = false; proxy.isPickable = false;
   sources.proxy = proxy;
+  sources.guardBadge = guardBadge(B, scene);
   return { material, skinned, mouth, sources };
+}
+
+// 保全背心上的「保全」字牌：螢光黃底（同背心色）、上下各一條銀色反光帶、深藍字。不透明、同一個來源 mesh，胸前與背後兩個 instance 一次畫完。
+export function guardBadge(B, scene) {
+  const tex = new B.DynamicTexture('guard badge', { width: 256, height: 128 }, scene, true), c = tex.getContext();
+  c.fillStyle = '#d4ec22'; c.fillRect(0, 0, 256, 128);
+  c.fillStyle = '#dfe4e8'; c.fillRect(0, 0, 256, 20); c.fillRect(0, 108, 256, 20);
+  c.fillStyle = '#9aa2aa'; c.fillRect(0, 20, 256, 3); c.fillRect(0, 105, 256, 3);
+  c.fillStyle = '#141d36'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = 'bold 70px "PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif';
+  c.fillText('保 全', 128, 66);
+  tex.update();
+  const m = new B.StandardMaterial('guard badge', scene);
+  m.diffuseTexture = tex; m.emissiveColor.set(.35, .35, .35); m.specularColor.set(0, 0, 0); m.backFaceCulling = false; m.zOffset = -2;
+  const mesh = B.MeshBuilder.CreatePlane('guard badge', { width: .2, height: .1 }, scene);
+  mesh.material = m; mesh.isVisible = false; mesh.isPickable = false;
+  return mesh;
 }
 
 // ---------- assets ----------
@@ -228,6 +251,16 @@ function outfitColors(body, o, B) {
   pal[SLOT.hair] = rgb(o.hair); pal[SLOT.eyes] = rgb('#1b1518'); pal[SLOT.detail] = rgb(o.detail || '#7a2630'); pal[SLOT.shirt] = rgb(o.shirt || '#f2f2ee');
   pal[SLOT.brows] = shade(o.hair, .8); pal[SLOT.sole] = rgb(o.sole || '#e8e4dc'); pal[SLOT.skinDark] = shade(o.skin, .82);
   for (let i = 0; i < n; i++) { const c = pal[Math.round(uv[i * 2])] || pal[SLOT.skin]; out[i * 4] = c[0]; out[i * 4 + 1] = c[1]; out[i * 4 + 2] = c[2]; out[i * 4 + 3] = 1; }
+  if (o.vest) {
+    // 背心：上衣槽位裡、三個頂點都在兩肩關節之間的三角形（T-pose 的袖子在肩關節外側）改塗背心色。素材沒有索引（每個三角形自己的三個頂點），所以邊界是俐落的。
+    const pos = body.mesh.getVerticesData(B.VertexBuffer.PositionKind), k = body.rest.Root.s, vest = rgb(o.vest);
+    const shoulder = Math.abs(body.rest['UpperArm.L'].p0.x) - .012;
+    for (let t = 0; t + 2 < n; t += 3) {
+      let inside = true;
+      for (let j = t; j < t + 3; j++) if (Math.round(uv[j * 2]) !== SLOT.top || Math.abs(pos[j * 3] * k) > shoulder) inside = false;
+      if (inside) for (let j = t; j < t + 3; j++) { out[j * 4] = vest[0]; out[j * 4 + 1] = vest[1]; out[j * 4 + 2] = vest[2]; }
+    }
+  }
   return out;
 }
 
@@ -391,6 +424,19 @@ export function createPeople(B, scene) {
   }
   const setParent = (m, p) => { if (m.parent !== p) m.parent = p; };
   const show = (m, on) => { if (m.isEnabled() !== on) m.setEnabled(on); };
+  // 保全的帽子與字牌：只有當上保全的那個 rig 才建（不在預先建好的 72 個人身上各放一份）；rig 回收給一般乘客時藏起來
+  function guardKit(r, on) {
+    if (!on) { if (r.kit) for (const m of r.kit) show(m, false); return; }
+    if (!r.kit) {
+      const add = (src, parent, x, y, z) => { const m = src.createInstance('guard kit'); m.isPickable = false; m.parent = parent; m.position.set(x, y, z); return m; };
+      const cap = add(S.guardCap, r.head, 0, 0, 0);
+      // 胸前的字牌轉 180° 面向 +z，背後的面向 -z（雙面材質；holder 的 x 鏡像與平面預設的正面剛好抵銷，字是正的）
+      const front = add(S.guardBadge, r.chest, 0, GUARD_BADGE.fy, GUARD_BADGE.fz); front.rotation.y = Math.PI;
+      const back = add(S.guardBadge, r.chest, 0, GUARD_BADGE.by, GUARD_BADGE.bz); back.scaling.set(1.35, 1.35, 1);
+      r.kit = [cap, front, back];
+    }
+    for (const m of r.kit) show(m, true);
+  }
 
   // ---- pose: legacy-style part rotations → bone rotations ----
   const E = () => ({ x: 0, y: 0, z: 0 });
@@ -437,6 +483,8 @@ export function createPeople(B, scene) {
     backFist: { wrist: [.16, -.42, -.12], palm: [-1, 0, .2], fingers: [0, -1, 0], pole: [.4, -.4, -1] },
     // 嗆「不爽打我啊」：右手伸到胸前偏外、掌心朝上，手指一勾一勾「來啊」（pose() 動 fingers）
     beckon: { wrist: [.1, -.1, .36], palm: [-.1, 1, .1], fingers: [-.1, .2, 1], pole: [.6, -1, -.3] },
+    // 保全吹哨：左手把哨子湊到嘴邊（用 mouth），右手伸直指著玩家（pose() 讓它抖一下）
+    aim: { wrist: [.03, -.03, .53], palm: [-.3, -1, 0], fingers: [-.05, .06, 1], pole: [.6, -1, -.2] },
   };
   // the object in the hand: centre = along·a + out·n + thumb·t (model units, wrist origin); its top turns PHI from the fingers towards the thumb
   // face: elevation of the screen normal (rad); 50° up = the phone tilted ~40° from vertical towards the eyes
@@ -702,6 +750,29 @@ export function createPeople(B, scene) {
     if (look.huh && r.hitT < 0) { headPitch -= .08; headRoll -= .18; P.torso.x -= .04; }
     show(r.what, !!look.huh && r.hitT < 0);
 
+    // ---- 《捷運搗蛋鬼》----
+    // 被撞過的人之後一直瞪著玩家（頭轉過來；脖子轉不到的角度就算了）。不走 glareT／busy，遠處的人照樣降頻擺姿勢
+    if (look.glare && player && !p.turned) {
+      const want = wrap(Math.atan2(player.x - p.pos.x, player.z - p.pos.z) - r.yaw);
+      r.glareAmt = mix(r.glareAmt || 0, Math.abs(want) < 2 ? 1 : 0, ease(dt, 6));
+      headYaw = mix(headYaw, clamp(want, -1.25, 1.25), r.glareAmt); headPitch = mix(headPitch, -.06, r.glareAmt);
+    } else r.glareAmt = 0;
+    // 被撞的那一下：往遠離玩家的方向踉蹌一步再站回來（坐著的人只有上身晃一下）
+    if (look.stagger) { if (!r.stagOn) { r.stagOn = true; r.stagT = 0; } r.stagT += dt; } else r.stagOn = false;
+    if (r.stagOn) {
+      const k = Math.min(1, r.stagT / .6), snap = Math.sin(Math.PI * Math.min(1, k * 1.2)) * (1 - .35 * k);
+      const f = p.bumpFrom, dx = f ? p.pos.x - f.x : 0, dz = f ? p.pos.z - f.z : 1, l = Math.hypot(dx, dz) || 1, c = Math.cos(r.yaw), s = Math.sin(r.yaw);
+      const lx = (dx * c - dz * s) / l, lz = (dx * s + dz * c) / l; // 推的方向換到他自己的座標（+z 前、+x 右）
+      if (!seated) r.figure.position.set(lx * .14 * snap, 0, lz * .14 * snap);
+      P.torso.x += lz * .24 * snap; P.torso.z -= lx * .22 * snap; headPitch -= lz * .18 * snap; headRoll += lx * .15 * snap;
+      r.lurched = true;
+    } else if (r.lurched) { r.figure.position.set(0, 0, 0); r.lurched = false; }
+    // 保全吹哨：哨子湊到嘴邊、另一手指著玩家（core 同時設 p.turned，上面已經把身體和頭轉向玩家）
+    if (look.whistle) {
+      const g = HOLD.aim; g.wrist[1] = -.03 + .02 * Math.sin(t * 11); g.wrist[0] = .03 + .01 * Math.sin(t * 7);
+      P.ik.L = HOLD.mouth; P.ik.R = g; P.ikDrop.L = P.ikDrop.R = 0; P.torso.x += .06; headPitch -= .04;
+    }
+
     // hit: head snaps sideways, the upper body rocks, a red handprint stays, stars circle for a moment
     if (p.slapped && !r.wasSlapped) r.hitT = 0;
     r.wasSlapped = !!p.slapped;
@@ -749,10 +820,11 @@ export function createPeople(B, scene) {
   }
 
   function acquire(p) {
-    const elder = p.look?.elder, men = p.kind === 'violator'; // 讓座俠是阿伯（台詞是阿伯口吻）；長輩干擾者男女都有
-    const index = elder ? (men ? ELDER_MEN : ELDER_ALL)[hash(p.id) % (men ? ELDER_MEN : ELDER_ALL).length] : (p.outfit ?? hash(p.id)) % BASE_OUTFITS, body = bodies[OUTFITS[index].body];
+    const elder = p.look?.elder, men = p.kind === 'violator', guard = !!p.look?.guard; // 讓座俠是阿伯（台詞是阿伯口吻）；長輩干擾者男女都有
+    const index = guard ? GUARD : elder ? (men ? ELDER_MEN : ELDER_ALL)[hash(p.id) % (men ? ELDER_MEN : ELDER_ALL).length] : (Number.isFinite(p.outfit) ? p.outfit : hash(p.id)) % BASE_OUTFITS, body = bodies[OUTFITS[index].body];
     const r = body.free.pop() || makeRig(body);
     if (r.outfit !== index) { geometryFor(body, index).applyToMesh(r.mesh); r.mesh.setBoundingInfo(r.box); r.outfit = index; }
+    guardKit(r, guard);
     return r;
   }
 
@@ -784,7 +856,8 @@ export function createPeople(B, scene) {
         if (!r) {
           r = acquire(p);
           r.id = p.id; r.last = null; r.hitT = r.fixT = -1; r.retortKey = null; r.retortT = 0; r.glareT = 0; r.turnAmt = 0; r.walk = 0; r.wasSlapped = !!p.slapped; r.wasCorrected = !!p.corrected;
-          r.yaw = p.heading ?? 0; r.scale = .93 + (hash(p.id) % 8) / 100; r.proxy.metadata.id = p.id; r.acc = 0;
+          r.yaw = p.heading ?? 0; r.scale = p.look?.guard ? 1 : .93 + (hash(p.id) % 8) / 100; r.proxy.metadata.id = p.id; r.acc = 0;
+          r.stagOn = false; r.glareAmt = 0; if (r.lurched) { r.figure.position.set(0, 0, 0); r.lurched = false; }
           r.root.setEnabled(true); rigs.set(p.id, r); r.fresh = true;
         }
         const seated = !!p.seated;
@@ -794,10 +867,10 @@ export function createPeople(B, scene) {
         const dx = p.pos.x - cam.pos.x, dz = p.pos.z - cam.pos.z, d = Math.hypot(dx, dz);
         r.camD = Math.hypot(d, 1.6 - (p.seated ? 1.2 : 1.5));
         const behind = d > 1.5 && (dx * cam.dir.x + dz * cam.dir.z) < -.2 * d;
-        const busy = p.turned || p.slapped && r.hitT >= 0 || r.fixT >= 0 || r.glareT > 0; // p.turned 涵蓋嗆聲與「蛤？」
+        const busy = p.turned || p.slapped && r.hitT >= 0 || r.fixT >= 0 || r.glareT > 0 || p.look?.stagger; // p.turned 涵蓋嗆聲與「蛤？」；踉蹌只有 0.6 s
         const lk = p.look || {}, key = (seated ? 1 : 0) | (lk.blockingDoor ? 2 : 0) | (lk.snack === 'eat' ? 4 : lk.snack ? 8192 : 0) | (lk.crossArms ? 4096 : 0) | (lk.gesturing ? 8 : 0)
           | (PHONE_KEY[lk.phone] || 0) << 4 | (BAG_KEY[lk.bag] || 0) << 7 | (lk.nagging ? 512 : 0) | (lk.nagged ? 1024 : 0) | (lk.say ? 2048 : 0)
-          | (lk.taunt ? 16384 : 0) | (lk.huh ? 32768 : 0);
+          | (lk.taunt ? 16384 : 0) | (lk.huh ? 32768 : 0) | (lk.glare ? 65536 : 0) | (lk.whistle ? 131072 : 0);
         if (key !== r.key) { r.key = key; r.fresh = true; } // a new stance never waits for a throttled frame
         if (r.fresh || busy || dt === 0 || !((d > 7 || behind) && (frame + r.slot) % 3)) { pose(r, p, r.acc, player); r.acc = 0; r.fresh = false; }
       }
