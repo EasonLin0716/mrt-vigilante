@@ -1,6 +1,6 @@
 // DOM 疊層 HUD：準心、嗆聲窗口倒數環、短暫浮字、喂提示（用過一次就不再出現）、整局第一次有人嗆聲時的「左鍵 巴掌」提示、暫停幕、?debug=1 的 FPS。
 // export createHud(root = #hud, { touch }) → { setWindow(left, total=3), float(text, kind 'good'|'bonus'|'bad'), showSlapHintOnce(), setAim(level 0|1|2),
-//   setCallHint(bool), callHintDone(), toast(text), setPaused(bool, text), setDebug(text|null) }
+//   setCallHint(bool), callHintDone(), toast(text), playerSay(text), setPaused(bool, text), setDebug(text|null) }
 // 《捷運搗蛋鬼》（createHud(root, { touch, mode: 'prank' })）多一條上方資訊列與這些方法：
 //   setPrank({ score, fails, maxFails, guard:{ present, onBoard, distance, inRange, leaving }, canBump, eatLeft, bitesLeft, caught, blocking })
 //     blocking：站在開著的門口（卡門中）→ 下方雷達上面一個小標籤「卡門中」（保全 7 m 內變紅）。
@@ -100,6 +100,8 @@ export function createHud(root = document.getElementById('hud'), { touch = false
     },
     callHintDone() { callHintUsed = true; this.setCallHint(false); },
     toast(text) { const t = el('toast', ''); t.textContent = text; setTimeout(() => t.remove(), 1100); },
+    /** 玩家自己說的話（第一人稱）：畫面下方正中一個白色泡泡、尾巴朝下指向玩家；同時只留一個，約 1.8 s。 */
+    playerSay(text) { root.querySelector('.player-say')?.remove(); const t = el('player-say', ''); t.textContent = text; setTimeout(() => t.remove(), 1800); },
     setPaused(on, text = touch ? '暫停中 · 點一下繼續' : '暫停中 · 點擊畫面繼續') {
       if (on && !pauseEl) { pauseEl = el('paused', text); }
       if (!on && pauseEl) { pauseEl.remove(); pauseEl = null; }

@@ -285,6 +285,7 @@ controls.onSlap(hit => {
   if (mode === 'play' && gameMode === 'prank') { trySwing(); return; }
   if (mode !== 'play' || view.menu || !hit || !isPassenger(hit.id)) return; // 沒對到人：沒反應、不計分
   if (hit.distance > game.config.slapDistance) { hud.toast('太遠，打不到'); return; }
+  hud.playerSay('像你這樣的大人，我要修正你！');
   game.slap(hit.id, hit.distance);
 });
 
