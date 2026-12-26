@@ -33,8 +33,8 @@ add({ pos: { x: .5, z: -4.9 }, heading: -Math.PI / 2, kind: 'decoy', look: { pho
 add({ pos: { x: -.35, z: -4.2 }, heading: Math.PI, kind: 'violator', vtype: 'gum', look: { snack: 'eat' } });
 add({ pos: { x: .45, z: -3.6 }, heading: Math.PI * 1.2, kind: 'decoy', vtype: 'gum', look: { snack: 'carry', talking: true, gesturing: true } });
 // 讓座俠：站在後端左側優先席前、彎腰指著坐著的人（看外觀用；泡泡只在遊戲裡畫）
-add({ pos: { x: -.4, z: -9.0 }, heading: -Math.PI / 2, kind: 'violator', vtype: 'yield', look: { elder: true, nagging: true, talking: true } });
-add({ pos: { x: -1.15, z: -9.3 }, heading: Math.PI / 2, seated: true, look: { phone: 'quiet', nagged: true } });
+add({ pos: { x: -.4, z: -9.8 }, heading: -Math.PI / 2, kind: 'violator', vtype: 'yield', look: { elder: true, nagging: true, talking: true } });
+add({ pos: { x: -1.15, z: -10.1 }, heading: Math.PI / 2, seated: true, look: { phone: 'quiet', nagged: true } });
 const blocker = add({ pos: { x: -1.1, z: -2.5 }, heading: -Math.PI / 2, kind: 'violator', vtype: 'door', door: 'L1', look: { crossArms: true } });
 add({ pos: { x: .2, z: -3.0 }, heading: 0, turned: true, look: { huh: true } }); // 「蛤？」轉過來瞪人
 add({ pos: { x: -.3, z: -2.2 }, heading: Math.PI, look: { phone: 'quiet' } });

@@ -37,14 +37,14 @@ test('唸人結果：同種子同人同次數固定；10,000 次擲骰配合約 
 });
 
 test('唸人不動生成器：加入唸人前後 1,000 個種子的整份排程指紋相同', () => {
-  // 指紋用 commit 960b86f（加入唸人之前）的 generatePlan 算出，涵蓋每位乘客的角色、站位、上下車與違規時刻、抱怨與回嗆
+  // 指紋用 commit 960b86f（加入唸人之前）的 generatePlan 算出；優先席減為兩端各左右一個後重算（讓座俠排程刻意改變）。涵蓋每位乘客的角色、站位、上下車與違規時刻、抱怨與回嗆
   const all = createHash('sha1');
   for (let s = 0; s < 1000; s++) {
     const plan = generatePlan(s);
     all.update(JSON.stringify([plan.attempts, plan.yieldTry, plan.passengers.map((p) => [p.id, p.kind, p.vtype, p.spot, p.enterTime, p.exitTime,
       p.violationStart, p.swapAt, JSON.stringify(p.intervals), JSON.stringify(p.doorSay ?? null), JSON.stringify(p.retorts ?? null)])]));
   }
-  assert.equal(all.digest('hex'), 'fb8058ee48afc1288b2f959d9969909fd06a0f4d');
+  assert.equal(all.digest('hex'), 'e96a0261470fdfdc4a41a59f38271adbd7f097bd');
 });
 
 test('距離與目標：唸人 2.0 m、巴掌 1.2 m；沒有目標或太遠不計任何次數', () => {

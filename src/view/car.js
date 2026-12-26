@@ -10,6 +10,7 @@
 // overhead rails with hanging straps, cream walls with an ad cove above the windows (parody print campaigns, see ads.js), a central light strip flanked by
 // light-blue vents, yellow 下車等候區 floor markings beside each door, and an open gangway onto a low-detail next car.
 import { STATIONS } from '../core/stations.js';
+import { CONFIG } from '../core/config.js';
 import { BENCH_RUNS, BENCH_DEPTH, POLE_IN as BENCH_POLE_IN } from '../core/layout.js';
 import { drawAdAtlas, adRowUV } from './ads.js';
 
@@ -19,6 +20,12 @@ const WIN_LO = .95, WIN_HI = 1.7, COVE_Y = 1.8, COVE_IN = .3, GANG_W = 1.3, GANG
 // Long benches between the doors (and at both ends), 0.45 m deep against each wall. End bays are priority seats.
 // Bench runs, depth and stanchion inset come from src/core/layout.js, which also routes passengers around them.
 const SEAT_RUNS = BENCH_RUNS;
+// Split a bench run into [z0, z1, isPriority] parts: only seats with |z| > CONFIG.priorityZ (the outer seat of each end bay) are navy.
+const benchParts = (z0, z1) => {
+  const cut = Math.sign(z0) * CONFIG.priorityZ;
+  if (Math.abs(z0) <= 8) return [[z0, z1, false]];
+  return z0 < 0 ? [[z0, cut, true], [cut, z1, false]] : [[z0, cut, false], [cut, z1, true]];
+};
 const SEAT_DEPTH = BENCH_DEPTH, SEAT_Y = .45;
 const POLE_IN = BENCH_POLE_IN;  // stanchions stand just in front of the bench edge (|x| = W - POLE_IN)
 const RAIL_X = .86, RAIL_Y = 1.96, STRAP_PITCH = .32;
@@ -152,10 +159,13 @@ export function createCar(B, scene) {
       box('vent', s < 0 ? -.38 : .28, s < 0 ? -.28 : .38, H - .012, H, a + .3, b - .3);
       rod('steel', .03, s * RAIL_X, RAIL_Y, a + .3, s * RAIL_X, RAIL_Y, b - .3);
       for (const [r0, r1] of SEAT_RUNS) {
-        const za = zc + r0, zb = zc + r1, pri = Math.abs(r0) > 8;
+        const za = zc + r0, zb = zc + r1;
         const xs0 = s < 0 ? -W : W - SEAT_DEPTH, xs1 = s < 0 ? -W + SEAT_DEPTH : W;
-        box(pri ? 'priority' : 'seat', xs0, xs1, SEAT_Y - .07, SEAT_Y, za, zb); box('steel', xs0 + .05, xs1 - .05, .06, SEAT_Y - .07, za + .05, zb - .05);
-        box(pri ? 'priorityBack' : 'seatBack', s < 0 ? -W : W - .09, s < 0 ? -W + .09 : W, SEAT_Y, .9, za, zb);
+        for (const [p0, p1, pri] of benchParts(r0, r1)) {
+          box(pri ? 'priority' : 'seat', xs0, xs1, SEAT_Y - .07, SEAT_Y, zc + p0, zc + p1);
+          box(pri ? 'priorityBack' : 'seatBack', s < 0 ? -W : W - .09, s < 0 ? -W + .09 : W, SEAT_Y, .9, zc + p0, zc + p1);
+        }
+        box('steel', xs0 + .05, xs1 - .05, .06, SEAT_Y - .07, za + .05, zb - .05);
       }
       for (const dz of DOORS) { box('door', x0 - .01, x1 + .01, 0, DH, zc + dz - DW / 2, zc + dz + DW / 2); box('header', x0 - .015, x1 + .015, DH, H, zc + dz - DW / 2, zc + dz + DW / 2);
         for (const k of [-1, 1]) rod('poleY', .035, s * (W - POLE_IN), 0, zc + dz + k * .78, s * (W - POLE_IN), H, zc + dz + k * .78); }
@@ -169,12 +179,15 @@ export function createCar(B, scene) {
   for (const s of [-1, 1]) {
     const xw = s * W, xe = s * (W - SEAT_DEPTH), x0 = Math.min(xw, xe), x1 = Math.max(xw, xe), px = s * (W - POLE_IN);
     for (const [z0, z1] of SEAT_RUNS) {
-      const pri = Math.abs(z0) > 8, cushion = pri ? 'priority' : 'seat', back = pri ? 'priorityBack' : 'seatBack';
-      box(cushion, s < 0 ? x0 : x0 + .01, s < 0 ? x1 - .01 : x1, SEAT_Y - .07, SEAT_Y, z0, z1); // front face hidden inside the lip
-      box(cushion, s < 0 ? x1 - .03 : x0, s < 0 ? x1 : x0 + .03, SEAT_Y - .1, SEAT_Y + .01, z0, z1); // rounded front lip
+      const pri = Math.abs(z0) > 8; // end bay: 2 seats, only the outer one is a priority seat
+      for (const [p0, p1, p] of benchParts(z0, z1)) {
+        const cushion = p ? 'priority' : 'seat', back = p ? 'priorityBack' : 'seatBack';
+        box(cushion, s < 0 ? x0 : x0 + .01, s < 0 ? x1 - .01 : x1, SEAT_Y - .07, SEAT_Y, p0, p1); // front face hidden inside the lip
+        box(cushion, s < 0 ? x1 - .03 : x0, s < 0 ? x1 : x0 + .03, SEAT_Y - .1, SEAT_Y + .01, p0, p1); // rounded front lip
+        box(back, s < 0 ? xw : xw - .09, s < 0 ? xw + .09 : xw, SEAT_Y, .92, p0, p1);
+      }
       box('steel', x0 + .06, x1 - .06, .06, SEAT_Y - .07, z0 + .05, z1 - .05);                          // raised base
       box('rubber', x0 + .06, x1 - .06, 0, .06, z0 + .05, z1 - .05);                                    // kick plate
-      box(back, s < 0 ? xw : xw - .09, s < 0 ? xw + .09 : xw, SEAT_Y, .92, z0, z1);
       boxes.push({ minX: x0 - .02, maxX: x1 + .02, minZ: z0, maxZ: z1 });
       // seat positions match the crowd's seat spots in src/core/layout.js: 5 per middle bench at .7 m, 2 per end bay
       const mid = (z0 + z1) / 2, seatZ = pri ? [9.3, 10.1].map(z => z * Math.sign(z0)) : [-1.4, -.7, 0, .7, 1.4].map(o => mid + o);

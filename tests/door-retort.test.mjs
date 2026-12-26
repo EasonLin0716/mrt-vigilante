@@ -116,5 +116,6 @@ test('既有排程不變：讓座俠、下車乘客的抱怨（誰、哪一句�
       p.doorSay && (p.doorSay.set ?? 'door') === 'door' ? [p.doorSay.blocker, p.doorSay.station, p.doorSay.line, p.doorSay.t0, p.doorSay.t1] : null]);
     all.update(JSON.stringify([plan.attempts, fp]));
   }
-  assert.equal(all.digest('hex'), '8864cd958a506369e4bf5c7e6c31740399f14bab');
+  // 優先席減為兩端各左右一個後重算：讓座俠與被讓座的人刻意改變
+  assert.equal(all.digest('hex'), '0f0cbd83cb78c1cd5b5cacf0800d259c0ad35c88');
 });

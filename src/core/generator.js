@@ -389,7 +389,7 @@ function assignYield(plan, seed, cfg) {
         for (const aside of asides) {
           const hSwap = { ...heroLike, swap: { at: sitAt, to: seat.id, hero: heroLike.id, aside: aside && { at: swapAt, x: aside.x, z: aside.z } } };
           const hPts = swapPath(hSwap), hEnd = sitAt + pathLength(hPts) / v;
-          if (hEnd + 0.5 > leavesAt(heroLike, seat.id, cfg)) continue;
+          if (hEnd + cfg.yieldSitMin > leavesAt(heroLike, seat.id, cfg)) continue; // 坐下後至少坐一陣子，不要一坐就起身穿過剛讓座的人
           const aPts = asidePath(hSwap);
           let ok = true;
           for (let t = swapAt; ok && t <= Math.max(vEnd, hEnd) + 0.05; t += 0.05) {
@@ -415,11 +415,11 @@ function assignYield(plan, seed, cfg) {
       const startIdx = phaseAt(start, cfg).stationIndex;
       const onAt = (o) => o.boardIndex <= startIdx && o.alightIndex > startIdx && o.kind === 'normal' && !o.opener && o !== hero && !used.has(o.id);
       for (const seat of rng.shuffle(SPOTS.filter((s) => isPriority(s, cfg) && s.zone === hero.zone))) {
-        // 坐在這個優先席、整段碎念期間都在、而且已經坐好的一般乘客；放寬時也可以把同區的一般乘客改坐到這個空著的優先席
+        // 坐在這個優先席、整段碎念期間都在、而且已經坐好的一般乘客；座位空著就把同區的一般乘客改坐到這個優先席
+        // （優先席只剩兩端各左右一個，只等原本就坐在那裡的人太少見）
         const sitter = ps.find((o) => o.spot === seat.id && o.boardIndex <= startIdx && o.alightIndex > startIdx);
-        const victims = sitter ? (onAt(sitter) ? [sitter] : []) : relaxed
-          ? rng.shuffle(ps.filter((o) => onAt(o) && o.zone === seat.zone && !isPriority(SPOTS[o.spot], cfg) && table.free(seat.id, o.boardIndex, o.alightIndex, [o.id])))
-          : [];
+        const victims = sitter ? (onAt(sitter) ? [sitter] : [])
+          : rng.shuffle(ps.filter((o) => onAt(o) && o.zone === seat.zone && !isPriority(SPOTS[o.spot], cfg) && table.free(seat.id, o.boardIndex, o.alightIndex, [o.id])));
         for (const victim0 of victims) {
           const victim = { ...victim0, spot: seat.id };
           if (settledAt(victim, cfg) > start - 0.5) continue;

@@ -43,9 +43,10 @@ export const CONFIG = Object.freeze({
   yieldMinOccupancy: 12,                       // 碎念期間車上至少黃燈（12 人）
   yieldAsideLead: 0.6,                         // 讓座那一刻（swapAt）讓座俠先往旁邊挪一步，0.6 s 後坐著的人才起身
   yieldSitDelay: 1.2,                          // 坐著的人起身後，讓座俠隔多久才往座位走（先讓人出來）
+  yieldSitMin: 8,                              // 讓座俠坐下後至少坐這麼久才下車（秒）
   yieldClearance: 0.4,                         // 讓座走位時兩人之間至少留這麼寬
   yieldTries: 80,                              // 讓座俠子亂數流最多試幾次（後半段放寬黃燈條件與起點）
-  priorityZ: 8,                                // |z| > 8 的兩端座位是優先席
+  priorityZ: 9.7,                              // |z| > 9.7：兩端各左右一個（最靠車廂端）是優先席
 
   // 對話泡泡（SPEC §5）：核心決定誰、哪一句、何時；view 只負責畫
   sayEvery: 2.8,                               // 讓座俠每 2.8 s 換一句
